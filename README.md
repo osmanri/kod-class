@@ -108,6 +108,17 @@ Telegram открывает Mini App только по **HTTPS**. Бот сам 
 Затем укажите адрес в `.env` → `WEBAPP_URL=https://ваш-адрес` и перезапустите бота. Появится кнопка «Код-класс»
 рядом с полем ввода и пункт «📱 Открыть приложение» в меню.
 
+### Выложить Mini App на Vercel
+
+Vercel умеет раздавать только сайт (папку `webapp`), а бот на Python должен работать постоянно, поэтому на Vercel выкладывается **только Mini App**:
+
+1. На vercel.com: **Add New → Project → Import** репозиторий `kod-class`.
+2. В настройках проекта: **Settings → General → Root Directory → `webapp`** (Framework Preset: *Other*). Нажмите **Redeploy**.
+3. Vercel выдаст адрес `https://kod-class-....vercel.app`. Впишите его в `.env` бота: `WEBAPP_URL=https://kod-class-....vercel.app`, перезапустите бота.
+
+Без сервера бота приложение на Vercel работает **локально**: прогресс хранится на устройстве ученика, рейтинг и Кодик недоступны.
+Чтобы прогресс и рейтинг были общими, запустите бота на сервере с HTTPS и впишите его адрес в `webapp/config.js`: `window.KK_CONFIG = { api: "https://адрес-сервера-бота" }`.
+
 Посмотреть дизайн без Telegram: `python webapp_server.py` (обновит `webapp/content.js`), затем
 `cd webapp && python -m http.server` и откройте `http://localhost:8000` — приложение запустится в демо-режиме.
 

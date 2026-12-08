@@ -6,7 +6,8 @@
 
 const C = window.CONTENT;
 const tg = window.Telegram && window.Telegram.WebApp;
-const ONLINE = !!(tg && tg.initData);
+let ONLINE = !!(tg && tg.initData);
+const API_BASE = ((window.KK_CONFIG || {}).api || "").replace(/\/$/, "");   // адрес сервера бота; пусто — тот же адрес
 const $app = document.getElementById("app");
 
 // ─────────────── индексы контента ───────────────
@@ -38,7 +39,7 @@ let S = null; // состояние ученика
 
 const api = {
   async call(path, body) {
-    const r = await fetch(path, {
+    const r = await fetch(API_BASE + path, {
       method: body ? "POST" : "GET",
       headers: { "X-Init-Data": tg.initData, "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
@@ -51,7 +52,7 @@ const api = {
   async result(p) { return ONLINE ? api.call("/api/result", p) : demo.result(p); },
   async review(p) { return ONLINE ? api.call("/api/review", p) : demo.review(p); },
   async ask(p) {
-    if (!ONLINE) return { answer: "🤖 Кодик живёт в приложении внутри Telegram. Открой Mini App из бота — и я помогу подсказкой!" };
+    if (!ONLINE) return { answer: "🤖 Кодик пока не подключён: помощнику нужен сервер бота с ключом Gemini. Спроси учителя!" };
     return api.call("/api/ask", p);
   },
 };
@@ -631,7 +632,7 @@ SCREENS.home = () => {
 
   <div class="section"><h3>Значки</h3><small class="muted">${badges.length} из ${C.achievements.length}</small></div>
   <div class="marquee"><div class="marquee-track">${marquee}${marquee}</div></div>
-  ${ONLINE ? "" : `<p class="muted center" style="font-size:12.5px;margin-top:22px">Демо-режим: прогресс хранится в этом браузере. Откройте приложение из бота, чтобы прогресс был общим.</p>`}`;
+  ${ONLINE ? "" : `<p class="muted center" style="font-size:12.5px;margin-top:22px">Прогресс хранится на этом устройстве. Общий прогресс и рейтинг появятся, когда приложение подключено к серверу бота.</p>`}`;
 };
 
 SCREENS.tracks = () => `
@@ -986,6 +987,13 @@ async function boot() {
   if (tg) { tg.ready(); tg.expand(); tg.BackButton.onClick(back); }
   setAccent("#d97757");
   go("loading");
+  if (ONLINE) {   // нет сервера бота (например, статичный хостинг) — работаем локально, как в демо
+    try {
+      const r = await fetch(API_BASE + "/api/ping", { signal: AbortSignal.timeout(4000) });
+      const j = r.ok ? await r.json() : null;
+      if (!j || !j.ok) ONLINE = false;
+    } catch (e) { ONLINE = false; }
+  }
   try { S = await api.me(); } catch (e) {
     $app.innerHTML = `<div class="panel center" style="margin-top:40px"><div style="font-size:48px">😕</div>
       <h2>Не удалось загрузить</h2><p class="muted">Проверьте интернет и откройте приложение ещё раз.</p></div>`;

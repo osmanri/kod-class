@@ -49,8 +49,24 @@ def check_init_data(init_data: str) -> dict | None:
     return json.loads(data.get("user", "{}")) or None
 
 
+CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "X-Init-Data, Content-Type",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+
+
 @web.middleware
 async def auth_mw(request: web.Request, handler):
+    if request.path.startswith("/api/") and request.method == "OPTIONS":
+        return web.Response(status=204, headers=CORS)      # CORS-предзапрос от Mini App на другом домене
+    if request.path == "/api/ping":
+        return web.json_response({"ok": True}, headers=CORS)
+    if request.path.startswith("/api/"):
+        resp = await _authed(request, handler)
+        resp.headers.update(CORS)
+        return resp
+    return await handler(request)
+
+
+async def _authed(request: web.Request, handler):
     if request.path.startswith("/api/"):
         user = check_init_data(request.headers.get("X-Init-Data", ""))
         if not user:

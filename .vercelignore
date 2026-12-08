@@ -1,0 +1,9 @@
+# На Vercel выкладывается только Mini App (папка webapp). Бот на Python запускается отдельно.
+*.py
+requirements.txt
+tools/
+banners/
+banner_icons/
+fonts/
+*.db
+.env
