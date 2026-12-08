@@ -72,6 +72,21 @@ const api = {
   async grade(grade) { return ONLINE ? api.call("/api/grade", { grade }) : demo.grade(grade); },
   async result(p) { return ONLINE ? api.call("/api/result", p) : demo.result(p); },
   async review(p) { return ONLINE ? api.call("/api/review", p) : demo.review(p); },
+  async askStream(p, onDelta) {
+    if (!(tg && tg.initData)) return "🤖 Кодик живёт в приложении внутри Telegram. Открой Mini App из бота — и я помогу подсказкой!";
+    const fail = st => st.includes("404") ? "🤖 Кодик ещё не подключён на сервере. Скажи учителю!"
+      : st.includes("500") ? "🤖 Кодик ещё не настроен: учителю нужно добавить ключи в Vercel (BOT_TOKEN, GEMINI_API_KEY)."
+      : st.includes("401") ? "🤖 Кодик работает только в приложении внутри Telegram. Открой его из бота!" : "📡 Нет связи с Кодиком. Попробуй чуть позже.";
+    try {
+      const r = await fetch(API_BASE + "/api/ask", { method: "POST", headers: { "X-Init-Data": tg.initData, "Content-Type": "application/json" },
+        body: JSON.stringify({ ...p, stream: true, lang: LANG, grade: S && S.user ? S.user.grade : null }) });
+      if (!r.ok) return fail("API " + r.status);
+      if (!r.body || !(r.headers.get("content-type") || "").startsWith("text/plain")) return (await r.json()).answer;   // сервер бота: обычный JSON
+      const rd = r.body.getReader(), dec = new TextDecoder(); let acc = "";
+      for (;;) { const { done, value } = await rd.read(); if (done) break; acc += dec.decode(value, { stream: true }); onDelta(acc); }
+      return acc.trim() || "Давай попробуем иначе — переформулируй вопрос 🙂";
+    } catch (e) { return "📡 Нет связи с Кодиком. Попробуй чуть позже."; }
+  },
   async ask(p) {
     // из Telegram всегда идём на /api/ask: это либо сервер бота, либо функция на Vercel (api/ask.js)
     if (!(tg && tg.initData)) return { answer: "🤖 Кодик живёт в приложении внутри Telegram. Открой Mini App из бота — и я помогу подсказкой!" };
@@ -298,14 +313,25 @@ const codeWindow = (code, lid, typing = false) => `
 
 /* Видео-объяснение играет прямо в приложении и запускается само (youtube-nocookie) */
 const ytSearch = l => "https://www.youtube.com/results?search_query=" + encodeURIComponent(l.title + " урок для школьников");
-const videoCard = l => l.video ? `
-  <div class="video-frame reveal"><iframe src="https://www.youtube-nocookie.com/embed/${l.video}?autoplay=1&rel=0&playsinline=1&modestbranding=1"
+const VKK = window.VIDEOS_KK || {};
+const vidLang = () => (store.get("kk_vlang") === "kk" || store.get("kk_vlang") === "ru") ? store.get("kk_vlang") : LANG;
+const ytSearchKK = l => "https://www.youtube.com/results?search_query=" + encodeURIComponent(l.title + " қазақша видеосабақ");
+const vidSwitch = l => `<div class="vid-lang" role="group" aria-label="Язык видео">
+    <button class="${vidLang() === "ru" ? "on" : ""}" data-act="vidlang" data-v="ru" data-id="${l.id}">РУС</button>
+    <button class="${vidLang() === "kk" ? "on" : ""}" data-act="vidlang" data-v="kk" data-id="${l.id}">ҚАЗ</button></div>`;
+const videoCard = l => {
+  const kk = vidLang() === "kk", vid = kk ? VKK[l.id] : l.video;
+  const sw = vidSwitch(l);
+  if (vid) return sw + `
+  <div class="video-frame reveal"><iframe src="https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&rel=0&playsinline=1&modestbranding=1"
     title="Видео-объяснение" referrerpolicy="strict-origin-when-cross-origin"
     allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
-  <a class="video-link" href="https://www.youtube.com/watch?v=${l.video}" target="_blank" rel="noopener">Не открывается? Смотреть на YouTube ↗</a>` : `
-  <a class="video-card reveal empty" href="${ytSearch(l)}" target="_blank" rel="noopener">
+  <a class="video-link" href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener">Не открывается? Смотреть на YouTube ↗</a>`;
+  return sw + `
+  <a class="video-card reveal empty" href="${kk ? ytSearchKK(l) : ytSearch(l)}" target="_blank" rel="noopener">
     <div class="video-poster"><span class="play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span>
-      <b>Найти видео на YouTube</b><small>по теме «${esc(l.title)}»</small></div></a>`;
+      <b>${kk ? "Найти видео на казахском" : "Найти видео на YouTube"}</b><small>по теме «${esc(l.title)}»</small></div></a>`;
+};
 
 /* Оживление компонентов после рендера */
 function enhance(root) {
@@ -495,23 +521,25 @@ document.addEventListener("click", e => {
   const i = e.target.closest(".aico") || (e.target.closest("button,.skew") || {}).querySelector?.(".aico");
   if (i) { i.classList.remove("boing"); void i.offsetWidth; i.classList.add("boing"); }
 });
-const EMAP = window.EMOJI_MAP || {};
+// Эмодзи остаются системными (Android — как на Android, iPhone — как на iPhone).
+// Заменяем на линейные иконки только галочки.
+const EMAP = Object.fromEntries(Object.entries(window.EMOJI_MAP || {}).filter(([k]) => ["✅", "✓", "✔", "☑"].includes(k)));
 const EMOJI_RE = new RegExp(Object.keys(EMAP).sort((a, b) => b.length - a.length)
-  .map(k => k.split("").map(c => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("")).join("|") .replace(/\|$/, "") || "$^", "gu");
+  .map(k => k.split("").map(c => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("") + "\\ufe0f?").join("|") || "$^", "gu");
 function emojify(root) {
   if (!Object.keys(EMAP).length) return;
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: n => /SCRIPT|STYLE|TEXTAREA|INPUT/.test(n.parentNode.nodeName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
   nodes.forEach(n => {
-    const t = n.nodeValue.replace(/\ufe0f/g, "");
+    const t = n.nodeValue;
     EMOJI_RE.lastIndex = 0;
     if (!EMOJI_RE.test(t)) return;
     EMOJI_RE.lastIndex = 0;
     const frag = document.createDocumentFragment(); let last = 0, m;
     while ((m = EMOJI_RE.exec(t))) {
       frag.append(t.slice(last, m.index));
-      const name = EMAP[m[0]];
+      const name = EMAP[m[0].replace(/\ufe0f/g, "")];
       let el;
       if (name.startsWith("key:")) { el = document.createElement("span"); el.className = "kc"; el.textContent = name.slice(4); }
       else if (name.startsWith("c:")) { el = document.createElement("img"); el.className = "em cim"; el.alt = m[0]; el.draggable = false; el.src = cSrc(name.slice(2)); }
@@ -540,13 +568,17 @@ function renderChat() {
   box.innerHTML = "";
   CHAT.hist.forEach(m => {
     const d = document.createElement("div"); d.className = "kmsg " + (m.role === "user" ? "me" : "bot");
-    m.text.split("```").forEach((part, i) => {
-      if (i % 2) { const pre = document.createElement("pre"); pre.textContent = part.replace(/^\w*\n/, ""); d.append(pre); }
-      else if (part.trim()) { const p = document.createElement("p"); p.textContent = part.trim(); d.append(p); }
-    });
+    fillMsg(d, m.text);
     box.append(d);
   });
   box.scrollTop = box.scrollHeight;
+}
+function fillMsg(d, text) {
+  d.textContent = "";
+  text.split("```").forEach((part, i) => {
+    if (i % 2) { const pre = document.createElement("pre"); pre.textContent = part.replace(/^\w*\n/, ""); d.append(pre); }
+    else if (part.trim()) { const p = document.createElement("p"); p.textContent = part.trim(); d.append(p); }
+  });
 }
 async function sendChat(text) {
   if (!text.trim()) return;
@@ -554,9 +586,11 @@ async function sendChat(text) {
   CHAT.hist.push({ role: "user", text }); renderChat();
   const box = document.querySelector(".kodik-msgs");
   const typing = document.createElement("div"); typing.className = "kmsg bot typing"; typing.innerHTML = "<i></i><i></i><i></i>"; box.append(typing); box.scrollTop = box.scrollHeight;
-  let answer;
-  try { answer = (await api.ask({ text, lid: CHAT.lid, qi: CHAT.qi === "" ? null : +CHAT.qi, history })).answer; }
-  catch (e) { answer = "📡 Нет связи с Кодиком. Попробуй позже."; }
+  let live = null;   // пузырь, в который по мере прихода дописывается ответ
+  const answer = await api.askStream({ text, lid: CHAT.lid, qi: CHAT.qi === "" ? null : +CHAT.qi, history }, acc => {
+    if (!live) { typing.remove(); live = document.createElement("div"); live.className = "kmsg bot"; box.append(live); }
+    fillMsg(live, acc); box.scrollTop = box.scrollHeight;
+  });
   CHAT.hist.push({ role: "model", text: answer }); renderChat();
 }
 function openKodik(lid, qi) {
@@ -624,7 +658,7 @@ SCREENS.home = () => {
     <div class="content">
       <span class="chip"><span class="dot"></span>${esc(C.school)} · ${S.user.grade} класс</span>
       <h1><span data-typing="Привет, ${esc(S.user.name.split(" ")[0])}!"></span></h1>
-      <p>Сегодня учим: <b style="color:#f5f4ee" data-cycle='${esc(JSON.stringify(words))}'></b></p>
+      <p>Сегодня учим: <b style="color:var(--text)" data-cycle='${esc(JSON.stringify(words))}'></b></p>
       <div class="stats stagger">
         ${skew(counter(S.user.stars), "звёзд собрано", `${ico("star", 16)} за ответы`)}
         ${skew(`${ico("fire", 34)}${counter(S.user.streak)}`, "дней подряд", "серия")}
@@ -919,6 +953,7 @@ const ACTIONS = {
     stack.length = 0; go("home");
   },
   kodik(el) { openKodik(el.dataset.lid, el.dataset.qi); },
+  vidlang(el) { store.set("kk_vlang", el.dataset.v); go("lesson", { id: el.dataset.id, step: 0 }, true); },
   lang() { store.set("kk_lang", LANG === "kk" ? "ru" : "kk"); location.reload(); },
   theme() {
     store.set("kk_theme", isLight() ? "dark" : "light");

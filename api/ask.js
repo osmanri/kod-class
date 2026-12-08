@@ -10,7 +10,7 @@ const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const FALLBACK = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash";
 const DAILY_LIMIT = +process.env.AI_DAILY_LIMIT || 15;     // вопросов на ученика в сутки
 const DAILY_BUDGET = +process.env.AI_DAILY_BUDGET || 450;  // всего в сутки на всю школу
-const url = m => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
+const url = (m, stream) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`;
 
 const CONTENT = DATA, SYSTEM = DATA.system;
 
@@ -80,47 +80,79 @@ module.exports = async (req, res) => {
   if (!process.env.BOT_TOKEN) return res.status(500).json({ error: "BOT_TOKEN не задан в Vercel" });
   const user = checkInitData(req.headers["x-init-data"]);
   if (!user) return res.status(401).json({ error: "unauthorized" });
-  if (!process.env.GEMINI_API_KEY) return res.json({ answer: "🤖 Кодик скоро проснётся! Учитель ещё не подключил ИИ-помощника. Пока загляни в теорию урока и видео — там всё есть 😉" });
+  const b0 = typeof req.body === "string" ? (() => { try { return JSON.parse(req.body); } catch { return {}; } })() : (req.body || {});
+  const stream = b0.stream === true;
+  // stream: ответ приходит текстом по кусочкам (ученик видит начало за ~1 с); иначе обычный JSON {answer}
+  const reply = a => { if (res.headersSent) { res.end(); return; } if (stream) { res.setHeader("Content-Type", "text/plain; charset=utf-8"); res.end(a); } else res.json({ answer: a }); };
+  if (!process.env.GEMINI_API_KEY) return reply("🤖 Кодик скоро проснётся! Учитель ещё не подключил ИИ-помощника. Пока загляни в теорию урока и видео — там всё есть 😉");
   try {
-    const b = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
+    const b = b0;
     const text = String(b.text || "").trim().slice(0, 600);
-    if (!text) return res.json({ answer: "Напиши свой вопрос 🙂" });
+    if (!text) return reply("Напиши свой вопрос 🙂");
     const msg = limited(user.id);
-    if (msg) return res.json({ answer: msg });
+    if (msg) return reply(msg);
     const lid = typeof b.lid === "string" ? b.lid : "";
     const qi = b.qi === "" || b.qi == null ? null : Number.parseInt(b.qi, 10);
     const grade = Math.min(11, Math.max(1, Number.parseInt(b.grade, 10) || 0)) || "?";
-    const contents = (Array.isArray(b.history) ? b.history : []).slice(-8)
-      .map(h => ({ role: h.role === "model" ? "model" : "user", parts: [{ text: String(h.text || "").slice(0, 600) }] }));
+    const contents = (Array.isArray(b.history) ? b.history : []).slice(-6)
+      .map(h => ({ role: h.role === "model" ? "model" : "user", parts: [{ text: String(h.text || "").slice(0, 500) }] }));
     contents.push({ role: "user", parts: [{ text }] });
     const base = {
       systemInstruction: { parts: [{ text: buildSystem(grade, lid, qi) + (b.lang === "kk" ? KK_RULE : "") }] },
       contents, safetySettings: SAFETY,
-      generationConfig: { temperature: 0.6, maxOutputTokens: 500 },
+      generationConfig: { temperature: 0.6, maxOutputTokens: 400 },
     };
     const models = [...new Set([MODEL, FALLBACK].filter(Boolean))];
-    let data = null;
+    let r = null, last = 0;
     for (let i = 0; i < models.length; i++) {
       const body = { ...base };
       if (!models[i].includes("lite")) body.generationConfig = { ...base.generationConfig, thinkingConfig: { thinkingBudget: 0 } };
-      const r = await fetch(url(models[i]), {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (r.ok) { data = d; break; }
-      console.warn("Gemini", r.status, models[i], JSON.stringify(d).slice(0, 200));
-      if ([429, 500, 503].includes(r.status) && i + 1 < models.length) continue;
-      refund(user.id);
-      return res.json({ answer: r.status === 429 ? "🌙 Кодик сейчас перегружен вопросами. Попробуй чуть позже!" : "😵 Кодик задумался и не смог ответить. Попробуй ещё раз чуть позже." });
+      // быстрый нерабочий ответ не ждём: если модель молчит 9 с — сразу пробуем запасную
+      const ac = new AbortController(), timer = setTimeout(() => ac.abort(), i + 1 < models.length ? 9000 : 20000);
+      try {
+        r = await fetch(url(models[i], stream), {
+          method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+          body: JSON.stringify(body), signal: ac.signal,
+        });
+      } catch (e) { clearTimeout(timer); last = 0; r = null; console.warn("Gemini timeout/net", models[i]); if (i + 1 < models.length) continue; throw e; }
+      clearTimeout(timer);
+      if (r.ok) break;
+      last = r.status;
+      console.warn("Gemini", r.status, models[i], (await r.text().catch(() => "")).slice(0, 200));
+      const retry = [429, 500, 503].includes(r.status) && i + 1 < models.length;
+      r = null;
+      if (retry) continue;
+      break;
     }
-    const parts = data?.candidates?.[0]?.content?.parts;
-    if (!parts) return res.json({ answer: "🙈 Этот вопрос Кодику не подходит. Спроси что-нибудь по теме урока!" });
-    const answer = parts.filter(p => !p.thought).map(p => p.text || "").join("").trim();
-    return res.json({ answer: answer || "Давай попробуем иначе — переформулируй вопрос 🙂" });
+    if (!r) {
+      refund(user.id);
+      return reply(last === 429 ? "🌙 Кодик сейчас перегружен вопросами. Попробуй чуть позже!" : "😵 Кодик задумался и не смог ответить. Попробуй ещё раз чуть позже.");
+    }
+    const pick = d => (d?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+    if (!stream) {
+      const d = await r.json().catch(() => ({}));
+      if (!d?.candidates?.[0]?.content?.parts) return reply("🙈 Этот вопрос Кодику не подходит. Спроси что-нибудь по теме урока!");
+      return reply(pick(d).trim() || "Давай попробуем иначе — переформулируй вопрос 🙂");
+    }
+    // потоковый режим: разбираем SSE от Gemini и сразу пересылаем текст
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("X-Accel-Buffering", "no");
+    const dec = new TextDecoder(); let buf = "", sent = "";
+    for await (const chunk of r.body) {
+      buf += dec.decode(chunk, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        try { const t = pick(JSON.parse(line.slice(5))); if (t) { sent += t; res.write(t); } } catch {}
+      }
+    }
+    if (!sent.trim()) res.write("🙈 Этот вопрос Кодику не подходит. Спроси что-нибудь по теме урока!");
+    return res.end();
   } catch (e) {
     refund(user.id);
     console.error("ask failed", e);
-    return res.json({ answer: "📡 Нет связи с Кодиком. Попробуй позже." });
+    return reply("📡 Нет связи с Кодиком. Попробуй позже.");
   }
 };

@@ -647,3 +647,9 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .option .letter .aico{color:currentColor;animation:none;width:18px!important;height:18px!important}
 .option.right .letter{background:var(--ok);color:#fff}
 .option.wrong .letter{background:var(--bad);color:#fff;border-color:var(--bad)}
+/* светлая тема: подписи в карточке-приветствии не должны быть белыми на белом */
+.chip{background:var(--panel-2);border-color:var(--line);color:var(--text)}
+/* переключатель языка видео */
+.vid-lang{display:flex;gap:4px;width:max-content;margin:0 0 10px auto;padding:3px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line)}
+.vid-lang button{border:0;background:none;color:var(--muted);font:800 12px var(--sans);padding:6px 14px;border-radius:999px;cursor:pointer}
+.vid-lang button.on{background:var(--c);color:var(--on-c,#fff)}
