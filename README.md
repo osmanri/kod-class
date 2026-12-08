@@ -56,7 +56,7 @@
 **2. Подготовить компьютер или сервер**
 ```bash
 python --version        # нужен Python 3.10 или новее
-pip install -r requirements.txt
+pip install -r requirements-bot.txt
 ```
 
 **3. Заполнить настройки** — скопируйте `.env.example` в `.env` и впишите:
@@ -85,7 +85,7 @@ python bot.py
 1. Создайте бота у [@BotFather](https://t.me/BotFather) и получите токен.
 2. Установите Python 3.10+ и зависимости:
    ```bash
-   pip install -r requirements.txt
+   pip install -r requirements-bot.txt
    ```
 3. Скопируйте `.env.example` в `.env` и заполните `BOT_TOKEN`, `SCHOOL_NAME`, `ADMIN_IDS`
    (свой ID учитель узнаёт командой `/myid` в боте).
@@ -113,7 +113,7 @@ Telegram открывает Mini App только по **HTTPS**. Бот сам 
 Vercel умеет раздавать только сайт (папку `webapp`), а бот на Python должен работать постоянно, поэтому на Vercel выкладывается **только Mini App**:
 
 1. На vercel.com: **Add New → Project → Import** репозиторий `kod-class`.
-2. В настройках проекта: **Settings → General → Root Directory → `webapp`** (Framework Preset: *Other*). Нажмите **Redeploy**.
+2. Ничего настраивать не нужно: `vercel.json` в корне сам указывает папку `webapp`. Если Vercel всё же ищет Python, откройте **Settings → Build and Deployment**, выберите Framework Preset **Other** и в **Root Directory** укажите `webapp`, затем **Redeploy**.
 3. Vercel выдаст адрес `https://kod-class-....vercel.app`. Впишите его в `.env` бота: `WEBAPP_URL=https://kod-class-....vercel.app`, перезапустите бота.
 
 Без сервера бота приложение на Vercel работает **локально**: прогресс хранится на устройстве ученика, рейтинг и Кодик недоступны.
