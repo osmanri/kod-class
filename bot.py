@@ -105,7 +105,14 @@ def back_kb(uid: int) -> InlineKeyboardMarkup:
 def lang_kb(uid: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Русский", callback_data="setlang:ru"),
                                                   InlineKeyboardButton(text="Қазақша", callback_data="setlang:kk")],
-                                                 [b(uid, "back", "home")]])
+                                                 ] + ([[b(uid, "back", "home")]] if str(uid) in _lang else []))
+
+
+LANG_FIRST = "<b>Инфобілім</b>\n\nТілді таңдаңыз · Выберите язык"
+
+
+async def ask_lang(message: Message):
+    await show(message.bot, message.chat.id, message.from_user.id, LANG_FIRST, lang_kb(message.from_user.id), message)
 
 
 async def show(bot: Bot, chat_id: int, uid: int, text: str, markup: InlineKeyboardMarkup, user_msg: Message | None = None):
@@ -133,6 +140,8 @@ async def cmd_start(message: Message):
     uid = message.from_user.id
     db.upsert_user(uid, message.from_user.full_name or "Ученик")
     _ai.pop(uid, None)
+    if str(uid) not in _lang:      # первый вход: сначала выбор языка
+        return await ask_lang(message)
     await show(message.bot, message.chat.id, uid, tx(uid, "welcome"), main_kb(uid), message)
 
 
@@ -221,6 +230,8 @@ async def cmd_broadcast(message: Message, command: CommandObject, bot: Bot):
 @dp.message(F.text)
 async def on_text(message: Message):
     uid = message.from_user.id
+    if str(uid) not in _lang:
+        return await ask_lang(message)
     if uid not in _ai:
         return await show(message.bot, message.chat.id, uid, tx(uid, "welcome"), main_kb(uid), message)
     hist = _ai[uid]
