@@ -35,7 +35,7 @@ REMIND_HOUR = int(os.getenv("REMIND_HOUR", "17"))
 # Пока ключа нет, помощник вежливо сообщает, что скоро заработает.
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite")  # если основная перегружена или лимит исчерпан
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "")  # если основная перегружена или лимит исчерпан
 # Сколько вопросов помощнику можно задать в сутки одному ученику
 AI_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT", "15"))      # вопросов Кодику на одного ученика в сутки
-AI_DAILY_BUDGET = int(os.getenv("AI_DAILY_BUDGET", "450"))   # всего вопросов в сутки на всю школу (под бесплатный тариф)
+AI_DAILY_BUDGET = int(os.getenv("AI_DAILY_BUDGET", "400"))   # всего вопросов в сутки на всю школу (под бесплатный тариф)

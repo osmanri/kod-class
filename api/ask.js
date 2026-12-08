@@ -8,11 +8,12 @@ const DATA = require("./_data.json");   // системный промпт и у
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 // gemini-3.5-flash на бесплатном тарифе даёт всего ~20 запросов в сутки, поэтому запасными стоят другие lite-модели
-const FALLBACK = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
-const EXTRA = (process.env.GEMINI_EXTRA_MODELS || "gemini-flash-lite-latest").split(",").map(x => x.trim()).filter(Boolean);
-const HEDGE_MS = +process.env.GEMINI_HEDGE_MS || 2500;
+const FALLBACK = process.env.GEMINI_FALLBACK_MODEL || "";   // по умолчанию только gemini-3.5-flash-lite (450/сутки, 25/мин)
+const EXTRA = (process.env.GEMINI_EXTRA_MODELS || "").split(",").map(x => x.trim()).filter(Boolean);
+const RPM_LIMIT = +process.env.AI_RPM_LIMIT || 22;     // лимит модели 25 запросов в минуту на всех (с запасом на повторы)
+const HEDGE_MS = +process.env.GEMINI_HEDGE_MS || 5000;
 const DAILY_LIMIT = +process.env.AI_DAILY_LIMIT || 15;     // вопросов на ученика в сутки
-const DAILY_BUDGET = +process.env.AI_DAILY_BUDGET || 450;  // всего в сутки на всю школу
+const DAILY_BUDGET = +process.env.AI_DAILY_BUDGET || 400;  // всего в сутки на всю школу
 const url = (m, stream) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`;
 
 const CONTENT = DATA, SYSTEM = DATA.system;
@@ -40,6 +41,9 @@ function limited(uid) {
   const key = uid + ":" + day;
   if ((perDay.get(key) || 0) >= DAILY_LIMIT) return `🌙 Ты уже задал Кодику ${DAILY_LIMIT} вопросов — на сегодня хватит. Приходи завтра!`;
   if ((total.get(day) || 0) >= DAILY_BUDGET) return "🌙 Кодик сегодня очень устал — вопросов от всего класса слишком много. Попробуй завтра!";
+  const rpm = (global.__rpm = (global.__rpm || []).filter(t => now - t < 60000));
+  if (rpm.length >= RPM_LIMIT) return "⏳ Сейчас у Кодика очередь из вопросов. Подожди минутку и спроси ещё раз.";
+  rpm.push(now);
   q.push(now); calls.set(uid, q);
   perDay.set(key, (perDay.get(key) || 0) + 1); total.set(day, (total.get(day) || 0) + 1);
   return null;
@@ -141,7 +145,8 @@ module.exports = async (req, res) => {
     // Модели Google то и дело отвечают 503 или зависают на 10–30 с. Поэтому гоним «наперегонки»:
     // стартуем первую модель, а если она не ответила за HEDGE_MS (или сразу вернула ошибку) — запускаем следующую.
     // Побеждает первая, что вернула 200; остальные запросы отменяются.
-    const models = [...new Set([MODEL, FALLBACK, ...EXTRA].filter(Boolean))];
+    let models = [...new Set([MODEL, FALLBACK, ...EXTRA].filter(Boolean))];
+    if (models.length === 1) models = [models[0], models[0]];   // одна модель: при 503/зависании пробуем её же ещё раз
     const mk = m => ({ ...base, generationConfig: /lite|gemma/.test(m) ? base.generationConfig : { ...base.generationConfig, thinkingConfig: { thinkingBudget: 0 } } });
     const { r, last } = await race(models, mk, stream);
     if (!r) {
