@@ -77,7 +77,16 @@ def _strip_html(s: str) -> str:
     return re.sub(r"<[^>]+>", "", s)
 
 
-def build_system(grade: int, lid: str | None, qi: int | None) -> str:
+KK_RULE = ("\n\nЯЗЫК ОТВЕТА: ученик учится на казахском. Отвечай ТОЛЬКО на казахском языке (кириллица), "
+           "используй школьную терминологию: айнымалы, цикл, алгоритм, ақпарат, деректер, бағдарлама. "
+           "Правило про русский язык выше заменяется этим.")
+
+
+def build_system(grade: int, lid: str | None, qi: int | None, lang: str = "ru") -> str:
+    return _build_system(grade, lid, qi) + (KK_RULE if lang == "kk" else "")
+
+
+def _build_system(grade: int, lid: str | None, qi: int | None) -> str:
     lesson = LESSON_BY_ID.get(lid or "")
     if not lesson:
         return SYSTEM.format(grade=grade or "?", track="не выбран", lesson="общий вопрос", theory="—", task="")
@@ -95,7 +104,7 @@ def build_system(grade: int, lid: str | None, qi: int | None) -> str:
 
 
 async def ask(uid: int, grade: int, text: str, lid: str | None = None, qi: int | None = None,
-              history: list[dict] | None = None) -> str:
+              history: list[dict] | None = None, lang: str = "ru") -> str:
     """Вернуть ответ Кодика. history — [{role: 'user'|'model', text}] (последние реплики)."""
     text = (text or "").strip()[:600]
     if not text:
@@ -108,7 +117,7 @@ async def ask(uid: int, grade: int, text: str, lid: str | None = None, qi: int |
                  "parts": [{"text": str(h.get("text", ""))[:600]}]} for h in (history or [])[-8:]]
     contents.append({"role": "user", "parts": [{"text": text}]})
     body = {
-        "systemInstruction": {"parts": [{"text": build_system(grade, lid, qi)}]},
+        "systemInstruction": {"parts": [{"text": build_system(grade, lid, qi, lang)}]},
         "contents": contents,
         "generationConfig": {"temperature": 0.6, "maxOutputTokens": 500},
         "safetySettings": [{"category": c, "threshold": "BLOCK_LOW_AND_ABOVE" if c != "HARM_CATEGORY_CIVIC_INTEGRITY" else "BLOCK_MEDIUM_AND_ABOVE"}

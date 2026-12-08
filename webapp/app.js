@@ -5,6 +5,27 @@
 "use strict";
 
 const C = window.CONTENT;
+const LANG = window.LANG || "ru";
+const tr = window.tr || (x => x);
+/* казахский: подмешиваем перевод курса (то, чего нет в переводе, остаётся по-русски) */
+(function applyKK() {
+  const K = window.CONTENT_KK; if (LANG !== "kk" || !K) return;
+  C.tracks.forEach(t => {
+    const kt = (K.tracks || {})[t.id];
+    if (kt) { t.title = kt.title || t.title; t.subtitle = kt.subtitle || t.subtitle;
+      (t.sections || []).forEach((sec, i) => { if (kt.sections && kt.sections[i]) sec.title = kt.sections[i]; }); }
+    t.lessons.forEach(l => {
+      const kl = (K.lessons || {})[l.id]; if (!kl) return;
+      l.title = kl.title; l.theory = kl.theory; l.tip = kl.tip;
+      l.quiz.forEach((q, i) => { const kq = kl.quiz[i]; if (!kq) return;
+        q.q = kq.q; if (kq.explain) q.explain = kq.explain; if (kq.options && q.options) q.options = kq.options;
+        if (kq.hint) q.hint = kq.hint; if (kq.answers) q.answers = kq.answers; });
+    });
+  });
+  (K.glossary || []).forEach((g, i) => { if (C.glossary[i]) { C.glossary[i].term = g.term || C.glossary[i].term; C.glossary[i].desc = g.text || C.glossary[i].desc; } });
+  Object.entries(K.achievements || {}).forEach(([code, v]) => { const a = C.achievements.find(x => x.code === code); if (a) { a.title = v.title; a.desc = v.desc; } });
+  (K.ranks || []).forEach((n, i) => { if (C.ranks[i]) C.ranks[i].name = n; });
+})();
 const tg = window.Telegram && window.Telegram.WebApp;
 let ONLINE = !!(tg && tg.initData);
 const API_BASE = ((window.KK_CONFIG || {}).api || "").replace(/\/$/, "");   // адрес сервера бота; пусто — тот же адрес
@@ -54,8 +75,14 @@ const api = {
   async ask(p) {
     // из Telegram всегда идём на /api/ask: это либо сервер бота, либо функция на Vercel (api/ask.js)
     if (!(tg && tg.initData)) return { answer: "🤖 Кодик живёт в приложении внутри Telegram. Открой Mini App из бота — и я помогу подсказкой!" };
-    try { return await api.call("/api/ask", { ...p, grade: S && S.user ? S.user.grade : null }); }
-    catch (e) { return { answer: "📡 Нет связи с Кодиком. Попробуй чуть позже." }; }
+    try { return await api.call("/api/ask", { ...p, lang: LANG, grade: S && S.user ? S.user.grade : null }); }
+    catch (e) {
+      const st = String(e.message || "");
+      if (st.includes("404")) return { answer: "🤖 Кодик ещё не подключён на сервере. Скажи учителю!" };
+      if (st.includes("500")) return { answer: "🤖 Кодик ещё не настроен: учителю нужно добавить ключи в Vercel (BOT_TOKEN, GEMINI_API_KEY)." };
+      if (st.includes("401")) return { answer: "🤖 Кодик работает только в приложении внутри Telegram. Открой его из бота!" };
+      return { answer: "📡 Нет связи с Кодиком. Попробуй чуть позже." };
+    }
   },
 };
 
@@ -192,11 +219,11 @@ function renderNav(name) {
 // ─────────────── компоненты (по мотивам Animata) ───────────────
 
 /* text/per-character-rise */
-const rise = (text) => `<span class="rise">${[...text].map((ch, i) =>
+const rise = (text) => `<span class="rise">${[...tr(text)].map((ch, i) =>
   `<span style="--i:${i}">${ch === " " ? "&nbsp;" : esc(ch)}</span>`).join("")}</span>`;
 
 /* text/soft-blur-in — по словам */
-const blurIn = (text) => `<span class="blur-in">${text.split(" ").map((w, i) =>
+const blurIn = (text) => `<span class="blur-in">${tr(text).split(" ").map((w, i) =>
   `<span style="--i:${i}">${esc(w)}</span>`).join(" ")}</span>`;
 
 /* text/metis-text — ссылка с «убегающим» подчёркиванием */
@@ -243,10 +270,8 @@ function ring(pct, { size = 96, stroke = 10, label = "", sub = "", color = "var(
 
 const counter = (n) => `<span data-count="${n}">0</span>`;
 
-/* background/interactive-grid + shooting-stars */
-const heroBg = () => `<div class="igrid" data-igrid></div>
-  <div class="stars">${Array.from({ length: 3 }, (_, i) =>
-    `<span class="star" style="left:${55 + Math.random() * 45}%;top:${Math.random() * 30}%;animation-delay:${i * 1.6 + Math.random()}s"></span>`).join("")}</div>`;
+/* минимализм: без сетки, метеоров и свечения */
+const heroBg = () => "";
 
 const CHECK = `<svg class="check-draw" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="13" r="12"/><path d="m8 13.5 3.5 3.5L18.5 9.5"/></svg>`;
 
@@ -325,6 +350,7 @@ function ticker(el, value) {
 
 /* text/typing-text */
 async function typeText(el, text) {
+  text = tr(text);
   el.classList.add("typing"); el.textContent = "";
   for (const ch of text) { if (!el.isConnected) return; el.textContent += ch; await sleep(50); }
   await sleep(700); el.classList.add("done");
@@ -345,6 +371,7 @@ async function typeCode(el) {
 
 /* text/swap-text */
 function cycleText(el, words) {
+  words = words.map(tr);
   let i = 0;
   el.classList.add("cycle");
   el.innerHTML = `<span>${esc(words[0])}</span>`;
@@ -454,7 +481,7 @@ async function showAchievements(codes) {
 
 /* Иконки: линейный набор Lucide (MIT), рисуется маской и берёт цвет текста — одинаково на iOS, Android и ПК.
    Эмодзи в тексте автоматически заменяются на линейные иконки. */
-const ICON = { "pc-robot": "monitor", chat: "bot", lock: "lock", moon: "moon", sun: "sun" };
+const ICON = { "pc-robot": "monitor", check: "circle-check", chat: "bot", lock: "lock", moon: "moon", sun: "sun" };
 const COLORED = window.CICONS || {};   // цветные акценты: огонь, звезда, кубок, ракета, галочка…
 const cSrc = n => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(COLORED[n] || "");
 (() => { const st = document.createElement("style");
@@ -549,6 +576,7 @@ function openKodik(lid, qi) {
 }
 
 const brandbar = () => `<div class="brandbar"><span class="brand"><span class="brand-name">Код-класс</span></span>
+  <button class="lang-toggle" data-act="lang" aria-label="Язык / Тіл">${LANG === "kk" ? "РУС" : "ҚАЗ"}</button>
   <button class="theme-toggle" data-act="theme" aria-label="Сменить тему" aria-pressed="${isLight()}">${ico(isLight() ? "sun" : "moon", 30)}</button></div>`;
 
 const BACK_ICO = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`;
@@ -891,6 +919,7 @@ const ACTIONS = {
     stack.length = 0; go("home");
   },
   kodik(el) { openKodik(el.dataset.lid, el.dataset.qi); },
+  lang() { store.set("kk_lang", LANG === "kk" ? "ru" : "kk"); location.reload(); },
   theme() {
     store.set("kk_theme", isLight() ? "dark" : "light");
     document.documentElement.classList.add("theme-anim");

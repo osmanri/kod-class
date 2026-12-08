@@ -150,7 +150,8 @@ async def api_ask(request):
     lid = body.get("lid")
     qi = body.get("qi")
     answer = await assistant.ask(uid, u["grade"], str(body.get("text", "")), lid if lid in assistant.LESSON_BY_ID else None,
-                                 int(qi) if isinstance(qi, int) else None, body.get("history") or [])
+                                 int(qi) if isinstance(qi, int) else None, body.get("history") or [],
+                                 "kk" if body.get("lang") == "kk" else "ru")
     return web.json_response({"answer": answer})
 
 

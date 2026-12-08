@@ -163,27 +163,6 @@ def make(name, color, title, subtitle, tab, emoji, progress, stat):
     d.ellipse(s(x0 + 30, y0 - 28, x0 + 46, y0 - 12), fill=acc)
     d.text(s(x0 + 58, y0 - 20), tab, font=tf, fill=CREAM, anchor="lm")
 
-    # 3) интерактивная сетка с подсвеченными клетками (background/interactive-grid)
-    gx0, gy0, gx1, gy1 = 760, y0 + 1, x1 - 1, y1 - 1
-    grid = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    gd = ImageDraw.Draw(grid)
-    cell = 40
-    lit = {(2, 1), (5, 2), (8, 3), (3, 7), (9, 8), (1, 9), (6, 10)}
-    for ci, x in enumerate(range(gx0, gx1, cell)):
-        for ri, y in enumerate(range(gy0, gy1, cell)):
-            if (ci, ri) in lit:
-                gd.rectangle(s(x, y, x + cell, y + cell), fill=acc + (46,))
-            gd.rectangle(s(x, y, x + cell, y + cell), outline=(255, 255, 255, 13), width=s(1))
-    fade = Image.new("L", img.size, 0)  # плавно гасим сетку к краям
-    ImageDraw.Draw(fade).ellipse(s(gx0 + 60, gy0 - 60, gx1 + 220, gy1 + 60), fill=255)
-    fade = fade.filter(ImageFilter.GaussianBlur(s(60)))
-    clip = Image.new("L", img.size, 0)
-    ImageDraw.Draw(clip).rounded_rectangle(s(x0, y0, x1, y1), s(34), fill=255)
-    grid.putalpha(Image.composite(grid.getchannel("A"), Image.new("L", img.size, 0),
-                                  Image.composite(fade, Image.new("L", img.size, 0), clip)))
-    img = Image.alpha_composite(img, grid)
-    d = ImageDraw.Draw(img, "RGBA")
-
     # заголовок (засечки, как у Claude)
     size = 80
     hf = f("SourceSerif4-SemiBold.ttf", size)

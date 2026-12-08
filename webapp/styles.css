@@ -624,3 +624,21 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .track-emoji{display:grid!important;place-items:center;animation:none!important;transform:none!important;font-size:26px;line-height:1}
 .track-emoji .li{width:28px;height:28px}
 .tile-ico{animation:none!important;transform:none!important}
+
+/* минимализм: никаких метеоров, сетки, свечения и бегущей рамки */
+.igrid,.stars,.hero::before,.trail::after{display:none!important}
+.hero{background:var(--panel);color:var(--text);border-color:var(--line)}
+.hero p{color:var(--muted)}
+.hero .skew{background:var(--panel-2);border-color:var(--line);color:var(--text)}
+.hero .skew .lbl,.hero .skew .foot{color:var(--muted)}
+.hero .seg-wrap{background:var(--panel-2);border-color:var(--line)}
+.hero .seg-head small{color:var(--muted)} .hero .seg-head b{color:var(--text)}
+.hero .seg i{background:color-mix(in srgb,var(--text) 14%,transparent)} .hero .seg i.on{background:var(--c)}
+.hero .ring .track{stroke:color-mix(in srgb,var(--text) 14%,transparent)} .hero .ring .label small{color:var(--muted)}
+.hero-ico{display:none}
+
+/* переключатель языка */
+.brandbar{gap:8px}
+.brandbar{justify-content:flex-start}.brandbar .brand{margin-right:auto}
+.lang-toggle{height:38px;padding:0 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--text);font:800 12.5px var(--sans);letter-spacing:.04em;cursor:pointer}
+.lang-toggle:active{transform:scale(.96)}

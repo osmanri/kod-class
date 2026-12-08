@@ -48,6 +48,8 @@ function refund(uid) {
 
 const strip = s => String(s || "").replace(/<[^>]+>/g, "");
 
+const KK_RULE = "\n\nЯЗЫК ОТВЕТА: ученик учится на казахском. Отвечай ТОЛЬКО на казахском языке (кириллица), используй школьную терминологию: айнымалы, цикл, алгоритм, ақпарат, деректер, бағдарлама. Правило про русский язык выше заменяется этим.";
+
 function buildSystem(grade, lid, qi) {
   let lesson = null, track = null;
   for (const t of CONTENT.tracks) for (const l of t.lessons) if (l.id === lid) { lesson = l; track = t; }
@@ -72,7 +74,10 @@ const SAFETY = ["HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH", "HARM_C
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
+  // проверка настройки: открыть в браузере https://ваш-сайт/api/ask — покажет, заданы ли переменные (сами значения не раскрываются)
+  if (req.method === "GET") return res.json({ ok: true, botToken: !!process.env.BOT_TOKEN, geminiKey: !!process.env.GEMINI_API_KEY, model: MODEL });
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
+  if (!process.env.BOT_TOKEN) return res.status(500).json({ error: "BOT_TOKEN не задан в Vercel" });
   const user = checkInitData(req.headers["x-init-data"]);
   if (!user) return res.status(401).json({ error: "unauthorized" });
   if (!process.env.GEMINI_API_KEY) return res.json({ answer: "🤖 Кодик скоро проснётся! Учитель ещё не подключил ИИ-помощника. Пока загляни в теорию урока и видео — там всё есть 😉" });
@@ -89,7 +94,7 @@ module.exports = async (req, res) => {
       .map(h => ({ role: h.role === "model" ? "model" : "user", parts: [{ text: String(h.text || "").slice(0, 600) }] }));
     contents.push({ role: "user", parts: [{ text }] });
     const base = {
-      systemInstruction: { parts: [{ text: buildSystem(grade, lid, qi) }] },
+      systemInstruction: { parts: [{ text: buildSystem(grade, lid, qi) + (b.lang === "kk" ? KK_RULE : "") }] },
       contents, safetySettings: SAFETY,
       generationConfig: { temperature: 0.6, maxOutputTokens: 500 },
     };
