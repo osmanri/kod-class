@@ -741,7 +741,7 @@ SCREENS.home = () => {
   <section class="hero">
     ${heroBg()}
     <div class="content">
-      <span class="chip"><span class="dot"></span>${esc(C.school)} · ${S.user.grade} класс</span>
+      <span class="chip"><span class="dot"></span>${S.user.grade} класс</span>
       <h1><span data-typing="Привет, ${esc(S.user.name.split(" ")[0])}!"></span></h1>
       <p>Сегодня учим: <b style="color:var(--text)" data-cycle='${esc(JSON.stringify(words))}'></b></p>
       <div class="stats stagger">
