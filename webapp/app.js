@@ -52,8 +52,10 @@ const api = {
   async result(p) { return ONLINE ? api.call("/api/result", p) : demo.result(p); },
   async review(p) { return ONLINE ? api.call("/api/review", p) : demo.review(p); },
   async ask(p) {
-    if (!ONLINE) return { answer: "🤖 Кодик пока не подключён: помощнику нужен сервер бота с ключом Gemini. Спроси учителя!" };
-    return api.call("/api/ask", p);
+    // из Telegram всегда идём на /api/ask: это либо сервер бота, либо функция на Vercel (api/ask.js)
+    if (!(tg && tg.initData)) return { answer: "🤖 Кодик живёт в приложении внутри Telegram. Открой Mini App из бота — и я помогу подсказкой!" };
+    try { return await api.call("/api/ask", { ...p, grade: S && S.user ? S.user.grade : null }); }
+    catch (e) { return { answer: "📡 Нет связи с Кодиком. Попробуй чуть позже." }; }
   },
 };
 

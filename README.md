@@ -116,7 +116,19 @@ Vercel умеет раздавать только сайт (папку `webapp`)
 2. Ничего настраивать не нужно: `vercel.json` в корне сам указывает папку `webapp`. Если Vercel всё же ищет Python, откройте **Settings → Build and Deployment**, выберите Framework Preset **Other** и в **Root Directory** укажите `webapp`, затем **Redeploy**.
 3. Vercel выдаст адрес `https://kod-class-....vercel.app`. Впишите его в `.env` бота: `WEBAPP_URL=https://kod-class-....vercel.app`, перезапустите бота.
 
-Без сервера бота приложение на Vercel работает **локально**: прогресс хранится на устройстве ученика, Кодик недоступен.
+Без сервера бота приложение на Vercel работает **локально**: прогресс хранится на устройстве ученика.
+
+**Кодик на Vercel.** Помощник работает через функцию `api/ask.js`. Чтобы включить его, добавьте в проекте Vercel переменные окружения
+(**Settings → Environment Variables**, после добавления нажмите **Redeploy**):
+
+| Переменная | Что это |
+|---|---|
+| `GEMINI_API_KEY` | ключ Google AI Studio (https://aistudio.google.com/apikey) |
+| `BOT_TOKEN` | токен бота: по нему проверяется, что запрос пришёл из Telegram, а не от постороннего |
+| `AI_DAILY_LIMIT`, `AI_DAILY_BUDGET` | по желанию: вопросов на ученика (15) и на всю школу (450) в сутки |
+
+Лимиты на Vercel считаются в памяти работающего экземпляра, поэтому приблизительно; жёсткий потолок задаёт бесплатный тариф Google.
+Данные уроков для Кодика лежат в `api/_data.json` — после правки уроков или промпта выполните `python tools/export_prompt.py`.
 Чтобы прогресс был общим, а Кодик работал, запустите бота на сервере с HTTPS и впишите его адрес в `webapp/config.js`: `window.KK_CONFIG = { api: "https://адрес-сервера-бота" }`.
 
 Посмотреть дизайн без Telegram: `python webapp_server.py` (обновит `webapp/content.js`), затем
