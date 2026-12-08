@@ -10,6 +10,7 @@
 Запуск:  python bot.py   (токен берётся из .env → BOT_TOKEN)
 """
 import asyncio
+import os
 import hashlib
 import logging
 import random
@@ -17,6 +18,7 @@ from datetime import date, datetime
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
@@ -883,7 +885,10 @@ async def reminders_loop(bot: Bot):
 async def main():
     if not BOT_TOKEN:
         raise SystemExit("❗ Укажите BOT_TOKEN в файле .env (получить у @BotFather)")
-    bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    # если выход в интернет идёт через прокси (школьная сеть, сервер) — берём его из HTTPS_PROXY
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or None
+    session = AiohttpSession(proxy=proxy) if proxy else None
+    bot = Bot(BOT_TOKEN, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     await bot.set_my_commands([
         BotCommand(command="start", description="🎓 Начать"),
         BotCommand(command="menu", description="🏠 Главное меню"),

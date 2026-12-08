@@ -103,7 +103,7 @@ async def ask(uid: int, grade: int, text: str, lid: str | None = None, qi: int |
                                      "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")],
     }
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as s:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25), trust_env=True) as s:
             async with s.post(URL.format(model=GEMINI_MODEL), json=body,
                               headers={"x-goog-api-key": GEMINI_API_KEY}) as r:
                 data = await r.json()
