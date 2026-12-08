@@ -481,7 +481,7 @@ async function showAchievements(codes) {
 
 /* Иконки: линейный набор Lucide (MIT), рисуется маской и берёт цвет текста — одинаково на iOS, Android и ПК.
    Эмодзи в тексте автоматически заменяются на линейные иконки. */
-const ICON = { "pc-robot": "monitor", check: "circle-check", chat: "bot", lock: "lock", moon: "moon", sun: "sun" };
+const ICON = { "pc-robot": "monitor", "check-mark": "check", "cross-mark": "x", check: "circle-check", chat: "bot", lock: "lock", moon: "moon", sun: "sun" };
 const COLORED = window.CICONS || {};   // цветные акценты: огонь, звезда, кубок, ракета, галочка…
 const cSrc = n => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(COLORED[n] || "");
 (() => { const st = document.createElement("style");
@@ -743,7 +743,7 @@ SCREENS.quiz = () => {
       else if (Q.revealed && i === Q.lastPick) cls = "wrong";
       else if (Q.excluded.includes(i)) cls = "gone";
       return `<button class="option ${cls}" data-act="pick" data-i="${i}" ${Q.revealed ? "disabled" : ""}>
-        <span class="letter">${"ABCD"[i]}</span><span>${esc(o)}</span></button>`;
+        <span class="letter">${cls === "right" ? ico("check-mark", 18) : cls === "wrong" ? ico("cross-mark", 18) : "ABCD"[i]}</span><span>${esc(o)}</span></button>`;
     }).join("")}</div>`;
   }
   const fb = Q.feedback ? `<div class="feedback ${Q.feedback.kind}">${Q.feedback.html}</div>` : "";

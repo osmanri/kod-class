@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
+  <rect width="512" height="512" rx="116" fill="#161514"/>
+  <g transform="translate(0 20)" fill="none" stroke="#d97757" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <!-- открытая книга -->
+    <path d="M256 188 C216 160 164 156 112 170 V344 C164 330 216 334 256 362 C296 334 348 330 400 344 V170 C348 156 296 160 256 188 Z"/>
+    <path d="M256 188 V362"/>
+    <!-- код-скобки на страницах -->
+    <path d="M206 232 L172 262 L206 292"/>
+    <path d="M306 232 L340 262 L306 292"/>
+  </g>
+  <!-- искра знания над книгой -->
+  <circle cx="256" cy="132" r="18" fill="#e3b341"/>
+</svg>
