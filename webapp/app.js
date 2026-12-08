@@ -566,7 +566,7 @@ const picon = (name, size = 34, hue = "brand") => {
   return `<svg class="picon" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true">${b.replaceAll("#8fbffa", l).replaceAll("#2859c5", d)}</svg>`;
 };
 /* emoji курса, урока и значка → цветная иконка Plump (если для эмодзи нет иконки — остаётся эмодзи) */
-const em = e => { const m = (window.PLUMP_EM || {})[e]; if (!m || !(window.PLUMP || {})[m[0]]) return e;
+const em = e => { if (e === "🔥") return FLAME(34).replace('class="picon flame"', 'class="picon pem flame"'); const m = (window.PLUMP_EM || {})[e]; if (!m || !(window.PLUMP || {})[m[0]]) return e;
   const [l, d] = PAL[m[1]] || PAL.brand;
   return `<svg class="picon pem" viewBox="0 0 48 48" aria-hidden="true">${window.PLUMP[m[0]].replaceAll("#8fbffa", l).replaceAll("#2859c5", d)}</svg>`; };
 const ico = (name, size = 40, cls = "") => (window.PLUMP_UI || {})[name] ? picon(window.PLUMP_UI[name][0], size, window.PLUMP_UI[name][1]) : COLORED[name]
