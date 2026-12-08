@@ -1,0 +1,998 @@
+/* Код-класс · Mini App
+   Работает внутри Telegram (общий прогресс с ботом через API)
+   или в обычном браузере в демо-режиме (прогресс в localStorage). */
+(() => {
+"use strict";
+
+const C = window.CONTENT;
+const tg = window.Telegram && window.Telegram.WebApp;
+const ONLINE = !!(tg && tg.initData);
+const $app = document.getElementById("app");
+
+// ─────────────── индексы контента ───────────────
+const TRACK = {}, LESSON = {}, LTRACK = {};
+C.tracks.forEach(t => { TRACK[t.id] = t; t.lessons.forEach(l => { LESSON[l.id] = l; LTRACK[l.id] = t; }); });
+const ACH = Object.fromEntries(C.achievements.map(a => [a.code, a]));
+const trackForGrade = g => C.tracks.find(t => t.grades.includes(g)) || C.tracks[0];
+const gradesLabel = t => t.grades.length === 1 ? `${t.grades[0]} класс` : `${t.grades[0]}–${t.grades.at(-1)} класс`;
+
+// ─────────────── утилиты ───────────────
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const today = () => new Date().toISOString().slice(0, 10);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const haptic = (type) => {
+  try {
+    if (!tg || !tg.HapticFeedback) return;
+    if (type === "ok" || type === "error" || type === "warning")
+      tg.HapticFeedback.notificationOccurred(type === "ok" ? "success" : type);
+    else tg.HapticFeedback.impactOccurred(type || "light");
+  } catch (e) {}
+};
+let timers = [];
+const every = (fn, ms) => timers.push(setInterval(fn, ms));
+const afterRender = [];
+const after = fn => afterRender.push(fn);
+
+// ─────────────── данные: сервер или демо ───────────────
+let S = null; // состояние ученика
+
+const api = {
+  async call(path, body) {
+    const r = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: { "X-Init-Data": tg.initData, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!r.ok) throw new Error("API " + r.status);
+    return r.json();
+  },
+  async me() { return ONLINE ? api.call("/api/me") : demo.state(); },
+  async grade(grade) { return ONLINE ? api.call("/api/grade", { grade }) : demo.grade(grade); },
+  async result(p) { return ONLINE ? api.call("/api/result", p) : demo.result(p); },
+  async review(p) { return ONLINE ? api.call("/api/review", p) : demo.review(p); },
+  async ask(p) {
+    if (!ONLINE) return { answer: "🤖 Кодик живёт в приложении внутри Telegram. Открой Mini App из бота — и я помогу подсказкой!" };
+    return api.call("/api/ask", p);
+  },
+};
+
+const demo = {
+  load() {
+    try { return JSON.parse(localStorage.getItem("kk_demo")) || this.mem || null; } catch (e) { return this.mem || null; }
+  },
+  save(d) { this.mem = d; try { localStorage.setItem("kk_demo", JSON.stringify(d)); } catch (e) {} },
+  get() {
+    return this.load() || { name: (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) || "Гость",
+      grade: null, stars: 0, streak: 0, lastDay: null, results: {}, mistakes: [], achievements: [], log: [] };
+  },
+  touch(d) {
+    const t = today(), y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+    if (d.lastDay === t) return;
+    d.streak = d.lastDay === y ? d.streak + 1 : 1; d.lastDay = t;
+  },
+  check(d, extra = []) {
+    const passedN = Object.entries(d.results).filter(([, [b, t]]) => b >= t * C.passRatio);
+    const passedSet = new Set(passedN.map(([lid]) => lid));
+    const cond = {
+      first_lesson: passedN.length >= 1, five_lessons: passedN.length >= 5, ten_lessons: passedN.length >= 10,
+      perfect: Object.values(d.results).some(([b, t]) => b === t),
+      track_done: C.tracks.some(t => t.lessons.every(l => passedSet.has(l.id))),
+      streak3: d.streak >= 3, streak7: d.streak >= 7, stars25: d.stars >= 25, stars50: d.stars >= 50,
+    };
+    extra.forEach(c => cond[c] = true);
+    const fresh = Object.keys(cond).filter(c => cond[c] && !d.achievements.includes(c));
+    d.achievements.push(...fresh);
+    return fresh;
+  },
+  state() {
+    const d = this.get();
+    const streak = d.lastDay && (d.lastDay === today() || d.lastDay === new Date(Date.now() - 864e5).toISOString().slice(0, 10)) ? d.streak : 0;
+    const [rank, toNext] = rankFor(d.stars);
+    const bots = [["Аня", 42], ["Тимур", 35], ["Маша", 27], ["Глеб", 19], ["Соня", 12], ["Артём", 7]];
+    const top = [...bots.map(([name, stars], i) => ({ id: -i - 1, name, grade: d.grade || 5, stars })),
+      { id: 0, name: d.name, grade: d.grade, stars: d.stars }].sort((a, b) => b.stars - a.stars);
+    return { user: { id: 0, name: d.name, grade: d.grade, stars: d.stars, streak, rank, toNext },
+      results: d.results, mistakes: d.mistakes, achievements: d.achievements, exams: {}, className: null,
+      top, topWeek: top.map(r => ({ ...r, stars: Math.round(r.stars / 3) })) };
+  },
+  grade(g) { const d = this.get(); d.grade = g; this.save(d); return this.state(); },
+  result({ lid, correct, total, wrong, right }) {
+    const d = this.get();
+    const prev = d.results[lid] ? d.results[lid][0] : 0;
+    const gained = Math.max(0, correct - prev);
+    d.results[lid] = [Math.max(prev, correct), total];
+    d.stars += gained;
+    wrong.forEach(qi => { if (!d.mistakes.some(([l, q]) => l === lid && q === qi)) d.mistakes.push([lid, qi]); });
+    d.mistakes = d.mistakes.filter(([l, q]) => !(l === lid && right.includes(q)));
+    this.touch(d);
+    const fresh = this.check(d);
+    this.save(d);
+    return { gained, newAchievements: fresh, state: this.state() };
+  },
+  review({ right, wrong }) {
+    const d = this.get();
+    const key = ([l, q]) => l + ":" + q;
+    const rightSet = new Set(right.map(key));
+    d.mistakes = d.mistakes.filter(m => !rightSet.has(key(m)));
+    wrong.forEach(m => { if (!d.mistakes.some(x => key(x) === key(m))) d.mistakes.push(m); });
+    this.touch(d);
+    const fresh = this.check(d, d.mistakes.length ? [] : ["review_clean"]);
+    this.save(d);
+    return { newAchievements: fresh, state: this.state() };
+  },
+};
+
+function rankFor(stars) {
+  let cur = C.ranks[0].name, next = null;
+  for (const r of C.ranks) { if (stars >= r.need) cur = r.name; else { next = r.need - stars; break; } }
+  return [cur, next];
+}
+const isPassed = lid => { const r = S.results[lid]; return !!r && r[0] >= r[1] * C.passRatio; };
+const passedCount = t => t.lessons.filter(l => isPassed(l.id)).length;
+const isUnlocked = lid => { const t = LTRACK[lid]; const i = t.lessons.findIndex(l => l.id === lid); return i === 0 || isPassed(t.lessons[i - 1].id); };
+const myTrack = () => trackForGrade(S.user.grade || 1);
+
+
+/* Цвет курса + читаемый цвет текста на нём */
+const BRAND = "#d97757";   // единый акцент приложения (терракота)
+function setAccent() {
+  const color = BRAND, r = document.documentElement.style;
+  r.setProperty("--c", color);
+  const n = parseInt(color.slice(1), 16), R = n >> 16, G = (n >> 8) & 255, B = n & 255;
+  r.setProperty("--on-c", (R * 299 + G * 587 + B * 114) / 1000 > 150 ? "#141413" : "#ffffff");
+}
+
+// ─────────────── роутер ───────────────
+const stack = [];
+const NAV = [["home", "house", "Главная"], ["tracks", "folders", "Курсы"], ["progress", "trophy", "Прогресс"], ["top", "award", "Рейтинг"]];
+function go(name, params = {}, replace = false) {
+  if (replace) stack.pop();
+  stack.push({ name, params });
+  render(false);
+}
+function back() { if (stack.length > 1) { stack.pop(); render(true); } }
+function navTo(name) {
+  if (stack.at(-1).name === name) return;
+  stack.length = 0; stack.push({ name: "home", params: {} });
+  if (name !== "home") stack.push({ name, params: {} });
+  render(false);
+}
+function render(isBack) {
+  timers.forEach(clearInterval); timers = [];
+  const { name, params } = stack.at(-1);
+  const html = SCREENS[name](params);
+  $app.innerHTML = `<div class="page ${isBack ? "back" : ""}">${html}</div>`;
+  window.scrollTo({ top: 0 });
+  if (tg && tg.BackButton) stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide();
+  renderNav(name);
+  afterRender.splice(0).forEach(fn => fn());
+  enhance($app);
+}
+
+/* Animata · navigation — нижнее меню со скользящей «таблеткой» */
+function renderNav(name) {
+  let nav = document.querySelector(".nav");
+  const idx = NAV.findIndex(n => n[0] === name);
+  const show = idx >= 0 && S && S.user.grade;
+  $app.classList.toggle("no-nav", !show);
+  if (!show) { if (nav) nav.remove(); return; }
+  if (!nav) {
+    nav = document.createElement("nav"); nav.className = "nav";
+    nav.innerHTML = `<span class="pill-ind"></span>` + NAV.map(([id, ic, label]) =>
+      `<button data-nav="${id}" aria-label="${label}"><span><i class="li" data-i="${ic}"></i></span>${label}</button>`).join("");
+    document.body.appendChild(nav);
+  }
+  nav.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === idx));
+  nav.querySelector(".pill-ind").style.transform = `translateX(${idx * 100}%)`;
+}
+
+// ─────────────── компоненты (по мотивам Animata) ───────────────
+
+/* text/per-character-rise */
+const rise = (text) => `<span class="rise">${[...text].map((ch, i) =>
+  `<span style="--i:${i}">${ch === " " ? "&nbsp;" : esc(ch)}</span>`).join("")}</span>`;
+
+/* text/soft-blur-in — по словам */
+const blurIn = (text) => `<span class="blur-in">${text.split(" ").map((w, i) =>
+  `<span style="--i:${i}">${esc(w)}</span>`).join(" ")}</span>`;
+
+/* text/metis-text — ссылка с «убегающим» подчёркиванием */
+const metis = (text, attrs) => `<button class="metis" ${attrs}>${esc(text)}</button>`;
+
+/* Карточка-«папка» с вкладкой и стрелкой (витрина Animata) */
+const folder = (tab, body, attrs = "", cls = "") => `
+  <button class="folder ${cls}" ${attrs}>
+    <span class="folder-tab"><span class="dot"></span>${tab}</span>
+    <span class="folder-arrow">${ARROW}</span>
+    <span class="folder-body ${cls.includes("spot") ? "spot" : ""}">${body}</span>
+  </button>`;
+const ARROW = `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 11 11 3M5 3h6v6"/></svg>`;
+
+/* card/github-card-skew — карточка-статистика */
+const skew = (num, lbl, foot = "") => `<div class="skew"><span class="num">${num}</span><span class="lbl">${lbl}</span>${foot ? `<span class="foot">${foot}</span>` : ""}</div>`;
+
+/* widget/progress — сегментный прогресс */
+function seg(pct, label = "Прогресс") {
+  return `<div class="seg-wrap"><div class="seg-head"><small>${esc(label)}</small><b>${Math.round(pct)}%</b></div>
+    <div class="seg" data-pct="${Math.min(100, pct)}"></div></div>`;
+}
+/* Сегменты строим по реальной ширине: одинаковая толщина и шаг, без «дрожания» */
+function buildSeg(el) {
+  const n = Math.max(8, Math.floor((el.clientWidth + 4) / 9)); // 5px сегмент + 4px шаг
+  const on = Math.round(n * el.dataset.pct / 100);
+  el.innerHTML = Array.from({ length: n }, (_, i) => `<i class="${i < on ? "on" : ""}" style="--i:${i}"></i>`).join("");
+}
+
+/* card/code — скелет кода */
+const codeCard = () => `<div class="code-card"><div class="ic">&lt;/&gt;</div><div class="ln"></div><div class="ln"></div><div class="ln"></div></div>`;
+
+/* graphs/ring-chart */
+function ring(pct, { size = 96, stroke = 10, label = "", sub = "", color = "var(--c)" } = {}) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  return `<div class="ring" style="width:${size}px;height:${size}px">
+    <svg width="${size}" height="${size}">
+      <circle class="track" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}"/>
+      <circle class="value" data-pct="${pct}" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none"
+        stroke="${color}" stroke-width="${stroke}" stroke-dasharray="${c}" stroke-dashoffset="${c}"/>
+    </svg>
+    <div class="label"><b>${label}</b><small>${sub}</small></div></div>`;
+}
+
+const counter = (n) => `<span data-count="${n}">0</span>`;
+
+/* background/interactive-grid + shooting-stars */
+const heroBg = () => `<div class="igrid" data-igrid></div>
+  <div class="stars">${Array.from({ length: 3 }, (_, i) =>
+    `<span class="star" style="left:${55 + Math.random() * 45}%;top:${Math.random() * 30}%;animation-delay:${i * 1.6 + Math.random()}s"></span>`).join("")}</div>`;
+
+const CHECK = `<svg class="check-draw" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="13" r="12"/><path d="m8 13.5 3.5 3.5L18.5 9.5"/></svg>`;
+
+/* Подсветка Python-кода */
+const PY_RE = /(#.*$)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\b(def|return|if|elif|else|for|while|in|import|from|and|or|not|True|False|None|break|continue)\b|\b(print|range|len|int|input|sum|max|min|sorted|round|str|list|dict)\b|\b(\d+(?:\.\d+)?)\b/gm;
+const isPy = lid => LESSON[lid].lang === "python";
+function highlight(code, lid) {
+  if (!isPy(lid)) return esc(code);
+  let out = "", last = 0;
+  code.replace(PY_RE, (m, com, str, kw, fn, num, off) => {
+    out += esc(code.slice(last, off));
+    out += `<span class="tok-${com ? "c" : str ? "s" : kw ? "k" : fn ? "f" : "n"}">${esc(m)}</span>`;
+    last = off + m.length;
+    return m;
+  });
+  return out + esc(code.slice(last));
+}
+const codeWindow = (code, lid, typing = false) => `
+  <div class="code-window">
+    <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i>
+      <span>${isPy(lid) ? "main.py" : "программа"}</span></div>
+    <pre ${typing ? `data-type-code="${lid}"` : ""}>${typing ? "" : highlight(code, lid)}</pre>
+  </div>`;
+
+/* Видео-объяснение играет прямо в приложении и запускается само (youtube-nocookie) */
+const ytSearch = l => "https://www.youtube.com/results?search_query=" + encodeURIComponent(l.title + " урок для школьников");
+const videoCard = l => l.video ? `
+  <div class="video-frame reveal"><iframe src="https://www.youtube-nocookie.com/embed/${l.video}?autoplay=1&rel=0&playsinline=1&modestbranding=1"
+    title="Видео-объяснение" referrerpolicy="strict-origin-when-cross-origin"
+    allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>
+  <a class="video-link" href="https://www.youtube.com/watch?v=${l.video}" target="_blank" rel="noopener">Не открывается? Смотреть на YouTube ↗</a>` : `
+  <a class="video-card reveal empty" href="${ytSearch(l)}" target="_blank" rel="noopener">
+    <div class="video-poster"><span class="play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span>
+      <b>Найти видео на YouTube</b><small>по теме «${esc(l.title)}»</small></div></a>`;
+
+/* Оживление компонентов после рендера */
+function enhance(root) {
+  requestAnimationFrame(() => {
+    root.querySelectorAll(".ring .value").forEach(el => {
+      const c = parseFloat(el.getAttribute("stroke-dasharray"));
+      el.style.strokeDashoffset = c * (1 - Math.min(1, el.dataset.pct / 100));
+    });
+  });
+  root.querySelectorAll(".seg[data-pct]").forEach(buildSeg);
+  root.querySelectorAll("[data-count]").forEach(el => countUp(el, +el.dataset.count));
+  root.querySelectorAll("[data-ticker]").forEach(el => ticker(el, el.dataset.ticker));
+  root.querySelectorAll("[data-typing]").forEach(el => typeText(el, el.dataset.typing));
+  root.querySelectorAll("[data-type-code]").forEach(el => typeCode(el));
+  root.querySelectorAll("[data-cycle]").forEach(el => cycleText(el, JSON.parse(el.dataset.cycle)));
+  root.querySelectorAll("[data-igrid]").forEach(igrid);
+  root.querySelectorAll(".spot").forEach(spotlight);
+  root.querySelectorAll(".stagger > *").forEach((el, i) => el.style.setProperty("--i", i));
+  root.querySelectorAll(".reveal > *").forEach((el, i) => el.style.setProperty("--i", i));
+}
+
+/* text/counter */
+function countUp(el, target, dur = 1100) {
+  const t0 = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / dur);
+    el.textContent = Math.round(target * (1 - Math.pow(1 - p, 4)));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/* text/ticker — барабаны цифр */
+function ticker(el, value) {
+  el.classList.add("ticker");
+  el.innerHTML = [...String(value)].map((ch, i) => /\d/.test(ch)
+    ? `<span class="reel" data-d="${ch}" style="transition-delay:${i * 0.16}s">${Array.from({ length: 20 }, (_, k) => `<span>${k % 10}</span>`).join("")}</span>`
+    : `<span>${esc(ch)}</span>`).join("");
+  requestAnimationFrame(() => requestAnimationFrame(() =>
+    el.querySelectorAll(".reel").forEach(r => r.style.transform = `translateY(-${(10 + +r.dataset.d) * 1.15}em)`)));
+}
+
+/* text/typing-text */
+async function typeText(el, text) {
+  el.classList.add("typing"); el.textContent = "";
+  for (const ch of text) { if (!el.isConnected) return; el.textContent += ch; await sleep(50); }
+  await sleep(700); el.classList.add("done");
+}
+
+/* Код печатается, затем подсвечивается */
+async function typeCode(el) {
+  const lid = el.dataset.typeCode, code = LESSON[lid].code;
+  const delay = Math.max(6, Math.min(26, 1300 / code.length));
+  el.classList.add("typing");
+  for (let i = 0; i < code.length; i++) {
+    if (!el.isConnected) return;
+    el.textContent = code.slice(0, i + 1);
+    await sleep(code[i] === "\n" ? delay * 3 : delay);
+  }
+  el.classList.add("done"); el.innerHTML = highlight(code, lid);
+}
+
+/* text/swap-text */
+function cycleText(el, words) {
+  let i = 0;
+  el.classList.add("cycle");
+  el.innerHTML = `<span>${esc(words[0])}</span>`;
+  if (words.length < 2) return;
+  every(() => {
+    const old = el.lastElementChild; old.classList.add("out");
+    i = (i + 1) % words.length;
+    el.insertAdjacentHTML("beforeend", `<span>${esc(words[i])}</span>`);
+    setTimeout(() => old.remove(), 460);
+  }, 2400);
+}
+
+/* background/interactive-grid */
+function igrid(el) {
+  const host = el.parentElement, size = 30;
+  const cols = Math.ceil(host.clientWidth / size), rows = Math.ceil(host.clientHeight / size);
+  el.style.gridTemplateColumns = `repeat(${cols}, ${size}px)`;
+  el.style.gridAutoRows = `${size}px`;
+  el.innerHTML = "<i></i>".repeat(cols * rows);
+  const cells = el.children;
+  const light = (i) => { const c = cells[i]; if (!c) return; c.classList.add("lit"); setTimeout(() => c.classList.remove("lit"), 90); };
+  host.addEventListener("pointermove", (e) => {
+    const r = host.getBoundingClientRect();
+    light(Math.floor((e.clientY - r.top) / size) * cols + Math.floor((e.clientX - r.left) / size));
+  });
+  every(() => light((Math.random() * cells.length) | 0), 380); // «дыхание» сетки без касаний
+}
+
+/* card/spotlight */
+function spotlight(el) {
+  const target = el.closest(".folder") || el;
+  const move = (e) => {
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--mx", e.clientX - r.left + "px");
+    el.style.setProperty("--my", e.clientY - r.top + "px");
+    el.classList.add("lit");
+  };
+  target.addEventListener("pointermove", move);
+  target.addEventListener("pointerdown", move);
+  target.addEventListener("pointerleave", () => el.classList.remove("lit"));
+}
+
+/* button/ripple */
+document.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest(".btn, .option");
+  if (!b) return;
+  const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height);
+  const dot = document.createElement("span");
+  dot.className = "ripple-dot";
+  dot.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+  b.appendChild(dot);
+  setTimeout(() => dot.remove(), 650);
+});
+
+/* overlay/toast */
+function toast(text, ms = 2200) {
+  let wrap = document.querySelector(".toast-wrap");
+  if (!wrap) { wrap = document.createElement("div"); wrap.className = "toast-wrap"; document.body.appendChild(wrap); }
+  const t = document.createElement("div");
+  t.className = "toast"; t.innerHTML = text;
+  wrap.appendChild(t);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, ms);
+}
+
+/* Конфетти */
+function confetti(n = 150) {
+  const cv = document.getElementById("confetti"), ctx = cv.getContext("2d");
+  cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  const colors = ["#d97757", "#e3b341", "#5fb98e", "#7fb2f0", "#f5f4ee", getComputedStyle(document.documentElement).getPropertyValue("--c").trim()];
+  const ps = Array.from({ length: n }, () => ({
+    x: innerWidth / 2 + (Math.random() - .5) * 80, y: innerHeight * .35,
+    vx: (Math.random() - .5) * 13, vy: -Math.random() * 13 - 4, s: Math.random() * 7 + 4,
+    r: Math.random() * 6, vr: (Math.random() - .5) * .3, c: colors[(Math.random() * colors.length) | 0],
+  }));
+  const t0 = performance.now();
+  (function frame(now) {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    ps.forEach(p => {
+      p.vy += .32; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+      ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore();
+    });
+    if (now - t0 < 3200) requestAnimationFrame(frame); else ctx.clearRect(0, 0, innerWidth, innerHeight);
+  })(t0);
+}
+
+/* overlay/modal — шторка с достижением */
+async function showAchievements(codes) {
+  for (const code of codes) {
+    const a = ACH[code]; if (!a) continue;
+    haptic("ok"); confetti(90);
+    await new Promise(resolve => {
+      const bd = document.createElement("div"); bd.className = "sheet-backdrop";
+      const sh = document.createElement("div"); sh.className = "sheet";
+      sh.innerHTML = `<div class="big-emoji">${a.emoji}</div>
+        <div class="muted" style="margin-top:6px;font-weight:700">Новое достижение</div>
+        <h2 class="grad-text">${esc(a.title)}</h2>
+        <p class="muted" style="margin:0 0 20px">${esc(a.desc)}</p>
+        <button class="btn shine">Класс!</button>`;
+      const close = () => { bd.remove(); sh.remove(); resolve(); };
+      bd.onclick = close; sh.querySelector("button").onclick = close;
+      document.body.append(bd, sh);
+    });
+  }
+}
+
+/* Иконки: линейный набор Lucide (MIT), рисуется маской и берёт цвет текста — одинаково на iOS, Android и ПК.
+   Эмодзи в тексте автоматически заменяются на линейные иконки. */
+const ICON = { "pc-robot": "monitor", chat: "bot", lock: "lock", moon: "moon", sun: "sun" };
+const COLORED = window.CICONS || {};   // цветные акценты: огонь, звезда, кубок, ракета, галочка…
+const cSrc = n => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(COLORED[n] || "");
+(() => { const st = document.createElement("style");
+  st.textContent = Object.entries(window.ICONS || {}).map(([n, v]) =>
+    `.li[data-i="${n}"]{--m:url("data:image/svg+xml,${encodeURIComponent(v)}")}`).join("\n");
+  document.head.append(st); })();
+const ico = (name, size = 40, cls = "") => COLORED[name]
+  ? `<img class="aico cim ${cls}" src="${cSrc(name)}" width="${size}" height="${size}" alt="" draggable="false">`
+  : `<i class="li aico ${cls}" data-i="${ICON[name] || name}" style="width:${size}px;height:${size}px" aria-hidden="true"></i>`;
+document.addEventListener("click", e => {
+  const i = e.target.closest(".aico") || (e.target.closest("button,.skew") || {}).querySelector?.(".aico");
+  if (i) { i.classList.remove("boing"); void i.offsetWidth; i.classList.add("boing"); }
+});
+const EMAP = window.EMOJI_MAP || {};
+const EMOJI_RE = new RegExp(Object.keys(EMAP).sort((a, b) => b.length - a.length)
+  .map(k => k.split("").map(c => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("")).join("|") .replace(/\|$/, "") || "$^", "gu");
+function emojify(root) {
+  if (!Object.keys(EMAP).length) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => /SCRIPT|STYLE|TEXTAREA|INPUT/.test(n.parentNode.nodeName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
+  nodes.forEach(n => {
+    const t = n.nodeValue.replace(/\ufe0f/g, "");
+    EMOJI_RE.lastIndex = 0;
+    if (!EMOJI_RE.test(t)) return;
+    EMOJI_RE.lastIndex = 0;
+    const frag = document.createDocumentFragment(); let last = 0, m;
+    while ((m = EMOJI_RE.exec(t))) {
+      frag.append(t.slice(last, m.index));
+      const name = EMAP[m[0]];
+      let el;
+      if (name.startsWith("key:")) { el = document.createElement("span"); el.className = "kc"; el.textContent = name.slice(4); }
+      else if (name.startsWith("c:")) { el = document.createElement("img"); el.className = "em cim"; el.alt = m[0]; el.draggable = false; el.src = cSrc(name.slice(2)); }
+      else { el = document.createElement("i"); el.className = "li em"; el.dataset.i = name; }
+      frag.append(el); last = m.index + m[0].length;
+    }
+    frag.append(t.slice(last)); n.replaceWith(frag);
+  });
+}
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+  if (n.nodeType === 1 && !n.classList.contains("em") && !n.classList.contains("kc")) emojify(n); else if (n.nodeType === 3 && n.parentNode) emojify(n.parentNode);
+}))).observe(document.body, { childList: true, subtree: true });
+const LOGO_OLD = `<svg class="logo" viewBox="0 0 40 40" fill="none"><rect x="2" y="2" width="36" height="36" rx="11" fill="var(--c)"/>
+  <path class="l-a" d="m16 14-6 6 6 6" stroke="var(--on-c)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="l-b" d="m24 14 6 6-6 6" stroke="var(--on-c)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect class="l-cur" x="19" y="12" width="2.6" height="16" rx="1.3" fill="var(--on-c)"/></svg>`;
+const THEME_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <g class="sun"><circle cx="12" cy="12" r="4.2"/><path class="rays" d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g>
+  <path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>`;
+/* ── помощник «Кодик» (Gemini через сервер; верный ответ знает только сервер) ── */
+const KODIK = ico("chat", 34, "kodik-ico");
+const kodikFab = (lid, qi = "") => `<button class="kodik-fab" data-act="kodik" data-lid="${lid}" data-qi="${qi}" aria-label="Спросить Кодика">${KODIK}<span>Спросить Кодика</span></button>`;
+let CHAT = { lid: null, qi: null, hist: [] };
+function renderChat() {
+  const box = document.querySelector(".kodik-msgs"); if (!box) return;
+  box.innerHTML = "";
+  CHAT.hist.forEach(m => {
+    const d = document.createElement("div"); d.className = "kmsg " + (m.role === "user" ? "me" : "bot");
+    m.text.split("```").forEach((part, i) => {
+      if (i % 2) { const pre = document.createElement("pre"); pre.textContent = part.replace(/^\w*\n/, ""); d.append(pre); }
+      else if (part.trim()) { const p = document.createElement("p"); p.textContent = part.trim(); d.append(p); }
+    });
+    box.append(d);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+async function sendChat(text) {
+  if (!text.trim()) return;
+  const history = CHAT.hist.slice(-8);
+  CHAT.hist.push({ role: "user", text }); renderChat();
+  const box = document.querySelector(".kodik-msgs");
+  const typing = document.createElement("div"); typing.className = "kmsg bot typing"; typing.innerHTML = "<i></i><i></i><i></i>"; box.append(typing); box.scrollTop = box.scrollHeight;
+  let answer;
+  try { answer = (await api.ask({ text, lid: CHAT.lid, qi: CHAT.qi === "" ? null : +CHAT.qi, history })).answer; }
+  catch (e) { answer = "📡 Нет связи с Кодиком. Попробуй позже."; }
+  CHAT.hist.push({ role: "model", text: answer }); renderChat();
+}
+function openKodik(lid, qi) {
+  if (CHAT.lid !== lid || CHAT.qi !== qi) CHAT = { lid, qi, hist: [] };
+  if (!CHAT.hist.length) CHAT.hist.push({ role: "model", text: "Привет! Я Кодик 🤖 Спроси что-нибудь по уроке — помогу подсказкой, но готовый ответ не скажу: ты справишься сам 💪" });
+  const wrap = document.createElement("div"); wrap.className = "kodik-wrap";
+  wrap.innerHTML = `<div class="sheet-backdrop show" data-close></div><div class="kodik-sheet">
+    <div class="kodik-head">${KODIK}<div class="grow"><b>Кодик</b><small class="muted">помощник по уроку «${esc(LESSON[lid].title)}»</small></div><button class="back-btn" data-close aria-label="Закрыть">✕</button></div>
+    <div class="kodik-msgs"></div>
+    <form class="kodik-form"><input maxlength="300" placeholder="Задай вопрос…" autocomplete="off"><button class="btn" type="submit">➤</button></form></div>`;
+  document.body.append(wrap);
+  wrap.addEventListener("click", e => { if (e.target.closest("[data-close]")) wrap.remove(); });
+  wrap.querySelector("form").addEventListener("submit", e => {
+    e.preventDefault(); const i = e.target.querySelector("input"); const v = i.value; i.value = ""; sendChat(v);
+  });
+  renderChat(); setTimeout(() => wrap.querySelector("input").focus(), 250);
+}
+
+const brandbar = () => `<div class="brandbar"><span class="brand"><span class="brand-name">Код-класс</span></span>
+  <button class="theme-toggle" data-act="theme" aria-label="Сменить тему" aria-pressed="${isLight()}">${ico(isLight() ? "sun" : "moon", 30)}</button></div>`;
+
+const BACK_ICO = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`;
+const CLOSE_ICO = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
+const topbar = (title, sub = "", icon = BACK_ICO) => `<div class="topbar"><div class="grow">${sub ? `<small class="muted">${sub}</small>` : ""}<h2>${title}</h2></div>
+  <button class="back-btn" data-act="back" aria-label="Назад">${icon === "✕" ? CLOSE_ICO : icon}</button></div>`;
+
+// ─────────────── экраны ───────────────
+const SCREENS = {};
+
+SCREENS.loading = () => `
+  <div class="skeleton" style="height:230px;border-radius:26px"></div>
+  <div class="grid2" style="margin-top:14px">${'<div class="skeleton" style="height:120px"></div>'.repeat(4)}</div>
+  <div style="max-width:220px;margin:26px auto 0">${codeCard()}</div>`;
+
+SCREENS.grade = () => `
+  ${stack.length > 1 ? topbar("Сменить класс") : ""}
+  <div class="center" style="margin:22px 0 24px">
+    <div style="max-width:200px;margin:0 auto 18px">${codeCard()}</div>
+    <h1 style="font-size:32px">${blurIn("В каком ты классе?")}</h1>
+    <p class="muted" style="margin:8px 0 0">Подберу курс программирования под твой возраст</p>
+  </div>
+  <div class="grades stagger">${Array.from({ length: 11 }, (_, i) => {
+    const g = i + 1, t = trackForGrade(g);
+    return `<button class="grade-tile" style="--tc:${t.color}" data-act="grade" data-g="${g}">
+      <span class="e">${t.emoji}</span><b>${g}</b><small>класс</small><span class="bar"></span></button>`;
+  }).join("")}</div>
+  <div class="panel reveal" style="margin-top:18px">
+    ${C.tracks.map(t => `<div class="row" style="margin:7px 0"><span style="font-size:20px">${t.emoji}</span>
+      <span class="grow"><b>${gradesLabel(t)}</b> <span class="muted">· ${esc(t.title)}</span></span></div>`).join("")}
+  </div>`;
+
+SCREENS.home = () => {
+  const t = myTrack(); setAccent(t.color);
+  const done = passedCount(t), total = t.lessons.length;
+  const next = t.lessons.find(l => !isPassed(l.id));
+  const lessonsDone = Object.keys(S.results).filter(isPassed).length;
+  const words = t.lessons.map(l => l.title.toLowerCase());
+  const badges = S.achievements.map(c => ACH[c]).filter(Boolean);
+  const marquee = [...badges.map(a => `<span>${a.emoji} ${esc(a.title)}</span>`),
+    ...C.achievements.filter(a => !S.achievements.includes(a.code)).map(a => `<span class="off">🔒 ${esc(a.title)}</span>`)].join("");
+  return `${brandbar()}
+  <section class="hero">
+    ${heroBg()}
+    <div class="content">
+      <span class="chip"><span class="dot"></span>${esc(C.school)} · ${S.user.grade} класс</span>
+      <h1><span data-typing="Привет, ${esc(S.user.name.split(" ")[0])}!"></span></h1>
+      <p>Сегодня учим: <b style="color:#f5f4ee" data-cycle='${esc(JSON.stringify(words))}'></b></p>
+      <div class="stats stagger">
+        ${skew(counter(S.user.stars), "звёзд собрано", `${ico("star", 16)} за ответы`)}
+        ${skew(`${ico("fire", 34)}${counter(S.user.streak)}`, "дней подряд", "серия")}
+        ${skew(counter(lessonsDone), "уроков пройдено", "✅ всего")}
+      </div>
+    </div>
+  </section>
+
+  <div class="section"><h3>Продолжить</h3>${metis("Все уроки ↗", `data-act="openTrack" data-id="${t.id}"`)}</div>
+  <div class="panel trail spot">
+    <div class="row">
+      ${ring(total ? done / total * 100 : 0, { size: 84, stroke: 9, label: `${done}/${total}`, sub: "уроков" })}
+      <div class="grow">
+        <small class="muted">${t.emoji} ${esc(t.title)} · ${gradesLabel(t)}</small>
+        <div style="font:600 19px/1.25 var(--serif);margin:3px 0 4px">${next ? esc(next.title) : "Курс пройден!"}</div>
+        <small class="shimmer-text">${esc(S.user.rank)}${S.user.toNext ? ` · ещё ${S.user.toNext} ⭐ до нового звания` : ""}</small>
+      </div>
+    </div>
+    <div style="margin-top:14px">${seg(total ? done / total * 100 : 0, "Прогресс курса")}</div>
+    <button class="btn shine" style="margin-top:14px" data-act="${next ? "openLesson" : "openTrack"}" data-id="${next ? next.id : t.id}">
+      ${next ? "Продолжить урок" : "Открыть курс"}</button>
+  </div>
+
+  <div class="section"><h3>Разделы</h3></div>
+  <div class="grid2 stagger">
+    ${folder("Ошибки", `${S.mistakes.length ? `<span class="badge-count">${S.mistakes.length}</span>` : ""}<span class="tile-ico">🔁</span>
+      <span class="tile-title">Повторение</span><span class="tile-sub">${S.mistakes.length ? "есть что исправить" : "всё чисто ✨"}</span>`, `data-go="review"`, "spot")}
+    ${folder("Значки", `<span class="tile-ico">🎖</span><span class="tile-title">${S.achievements.length} из ${C.achievements.length}</span>
+      <span class="tile-sub">собирай коллекцию</span>`, `data-go="progress"`, "spot")}
+    ${folder("Справочник", `<span class="tile-ico">📖</span><span class="tile-title">${C.glossary.length} терминов</span>
+      <span class="tile-sub">карточки-перевёртыши</span>`, `data-go="glossary"`, "spot")}
+    ${folder("Класс", `<span class="tile-ico">🎒</span><span class="tile-title">${S.user.grade} класс</span>
+      <span class="tile-sub">сменить курс</span>`, `data-go="grade"`, "spot")}
+  </div>
+
+  <div class="section"><h3>Значки</h3><small class="muted">${badges.length} из ${C.achievements.length}</small></div>
+  <div class="marquee"><div class="marquee-track">${marquee}${marquee}</div></div>
+  ${ONLINE ? "" : `<p class="muted center" style="font-size:12.5px;margin-top:22px">Демо-режим: прогресс хранится в этом браузере. Откройте приложение из бота, чтобы прогресс был общим.</p>`}`;
+};
+
+SCREENS.tracks = () => `
+  <div class="topbar"><div class="grow"><small class="muted">1–11 класс</small><h2>Все курсы</h2></div></div>
+  <div class="stagger">${C.tracks.map(t => {
+    const d = passedCount(t), n = t.lessons.length, mine = t.id === myTrack().id;
+    return `<div style="--c:${t.color};margin-bottom:14px">${folder(gradesLabel(t) + (mine ? " · твой" : ""), `
+      <span class="track-row"><span class="track-emoji" style="--tc:${t.color}">${t.emoji}</span>
+        <span class="grow"><span class="tile-title" style="margin:0">${esc(t.title)}</span><span class="tile-sub">${esc(t.subtitle)}</span></span></span>
+      <div style="margin-top:12px">${seg(d / n * 100, `${d} из ${n} уроков`)}</div>`, `data-act="openTrack" data-id="${t.id}"`, "spot")}</div>`;
+  }).join("")}</div>`;
+
+SCREENS.track = ({ id }) => {
+  const t = TRACK[id]; setAccent(t.color);
+  const firstOpen = t.lessons.find(l => !isPassed(l.id));
+  const d = passedCount(t);
+  return `${topbar(esc(t.title), `${t.emoji} ${gradesLabel(t)}`)}
+  <section class="hero">
+    ${heroBg()}
+    <div class="content">
+      <span class="chip"><span class="dot"></span>${t.subject} · ${t.lessons.length} уроков</span>
+      <h1 style="font-size:24px">${blurIn(t.subtitle)}</h1>
+      <div style="margin-top:14px">${seg(d / t.lessons.length * 100, `Пройдено ${d} из ${t.lessons.length}`)}</div>
+    </div>
+  </section>
+  <div class="path stagger">${t.lessons.map((l, i) => {
+    const sec = t.sections && t.sections.find(x => x.ids[0] === l.id);
+    const r = S.results[l.id], passed = isPassed(l.id), open = isUnlocked(l.id);
+    const cls = passed ? (r[0] === r[1] ? "perfect" : "done") : !open ? "locked" : l === firstOpen ? "current" : "";
+    return `${sec ? `<div class="path-section"><span>${esc(sec.title)}</span></div>` : ""}<div class="node-wrap" style="--k:${Math.sin(i * 1.25).toFixed(2)}">
+      ${l === firstOpen && open ? `<span class="node-tag">СТАРТ</span>` : ""}
+      <button class="node ${cls}" data-act="openLesson" data-id="${l.id}" aria-label="${esc(l.title)}">${!open ? ico("lock", 40) : l.emoji}</button>
+      <div class="node-label">${i + 1}. ${esc(l.title)}
+        ${r ? `<div class="node-stars">${"⭐".repeat(r[0])}${"☆".repeat(r[1] - r[0])}</div>` : ""}</div>
+    </div>`;
+  }).join("")}</div>`;
+};
+
+SCREENS.lesson = ({ id, step = 0 }) => {
+  const l = LESSON[id], t = LTRACK[id]; setAccent(t.color);
+  const idx = t.lessons.indexOf(l) + 1;
+  const head = topbar(esc(l.title), `${t.emoji} Урок ${idx} · ${["Теория", "Пример", "Практика"][step]}`) +
+    `<div class="steps">${[0, 1, 2].map(s => `<i class="${s <= step ? "on" : ""}"></i>`).join("")}</div>`;
+  if (step === 0) {
+    const blocks = l.theory.split("\n\n").map(b => `<p style="margin:0 0 12px">${b.replace(/\n/g, "<br>")}</p>`).join("");
+    return head + `${videoCard(l)}
+      <div class="panel lesson-text reveal"><div style="font-size:34px;margin-bottom:6px">${l.emoji}</div>${blocks}</div>
+      <div class="sticky-bottom"><button class="btn shine" data-act="step" data-id="${id}" data-step="1">Понятно, дальше</button></div>`;
+  }
+  return head + `${codeWindow(l.code, id, true)}
+    <div class="tip reveal"><div>💡 ${esc(l.tip)}</div></div>
+    <div class="panel" style="margin-top:12px"><div class="row"><span style="font-size:26px">🧠</span>
+      <div class="grow"><b>Дальше — ${l.quiz.length} задания</b><br><small class="muted">Ответ с первой попытки — ⭐. Ошибёшься — дам подсказку.</small></div></div></div>
+    <div class="sticky-bottom"><button class="btn shine" data-act="startQuiz" data-id="${id}">К практике</button></div>`;
+};
+
+// ─────────────── движок заданий ───────────────
+let Q = null;
+
+function startSession(mode, items, lid) {
+  Q = { mode, items, lid, pos: 0, correct: 0, tries: 0, excluded: [], revealed: false, wrong: [], right: [], feedback: null };
+  go("quiz", {}, stack.at(-1).name === "quiz");
+}
+
+SCREENS.quiz = () => {
+  if (!Q) return SCREENS.home();
+  const [lid, qi] = Q.items[Q.pos], l = LESSON[lid], q = l.quiz[qi], t = LTRACK[lid];
+  setAccent(t.color);
+  const n = Q.items.length;
+  let body;
+  if (q.input) {
+    body = `<input class="answer-input" id="ans" inputmode="text" autocomplete="off" placeholder="Твой ответ" ${Q.revealed ? "disabled" : ""}>
+      ${Q.revealed ? "" : `<button class="btn" style="margin-top:12px" data-act="checkInput">Проверить</button>`}`;
+  } else {
+    body = `<div class="options stagger">${q.options.map((o, i) => {
+      let cls = "";
+      if (Q.revealed && i === q.answer) cls = "right";
+      else if (Q.revealed && i === Q.lastPick) cls = "wrong";
+      else if (Q.excluded.includes(i)) cls = "gone";
+      return `<button class="option ${cls}" data-act="pick" data-i="${i}" ${Q.revealed ? "disabled" : ""}>
+        <span class="letter">${"ABCD"[i]}</span><span>${esc(o)}</span></button>`;
+    }).join("")}</div>`;
+  }
+  const fb = Q.feedback ? `<div class="feedback ${Q.feedback.kind}">${Q.feedback.html}</div>` : "";
+  const bottom = Q.revealed
+    ? `<div class="sticky-bottom"><button class="btn shine" data-act="next">${Q.pos + 1 >= n ? "Итоги" : "Дальше"}</button></div>`
+    : `<button class="btn ghost" style="margin-top:14px" data-act="skip">Не знаю — покажи ответ</button>`;
+  const sub = Q.mode === "lesson" ? `${t.emoji} ${esc(l.title)}` : `🔁 Работа над ошибками · ${esc(l.title)}`;
+  return `${topbar(`Задание ${Q.pos + 1} из ${n}`, sub, "✕")}
+    ${seg(Q.pos / n * 100, "Практика")}
+    <div class="q-title">${esc(q.q)}</div>
+    ${q.code ? `<div style="margin-bottom:14px">${codeWindow(q.code, lid)}</div>` : ""}
+    ${Q.revealed ? "" : kodikFab(lid, qi)}
+    ${body}${fb}${bottom}`;
+};
+
+function answer(correct, pick = null, skipped = false) {
+  if (!Q || Q.revealed) return;
+  const [lid, qi] = Q.items[Q.pos], q = LESSON[lid].quiz[qi];
+  if (!correct && !skipped && Q.tries === 0) {
+    Q.tries = 1; haptic("warning");
+    if (pick !== null) Q.excluded.push(pick);
+    Q.feedback = { kind: "hint", html: `<div class="fb-head">💡 Почти! Попробуй ещё раз</div>${esc(q.hint || "Перечитай теорию урока — ответ там 😉")}` };
+    return rerenderQuiz(true);
+  }
+  Q.revealed = true; Q.lastPick = pick;
+  const firstTry = correct && Q.tries === 0;
+  if (firstTry) Q.correct++;
+  (correct ? Q.right : Q.wrong).push([lid, qi]);
+  const right = q.input ? q.answers[0] : q.options[q.answer];
+  const praise = ["Верно!", "Отлично!", "Супер!", "В точку!", "Так держать!"][Math.floor(Math.random() * 5)];
+  if (correct) {
+    haptic("ok"); if (firstTry) toast("+1 ⭐", 1200);
+    Q.feedback = { kind: "ok", html: `<div class="fb-head">${ico("check", 34)}${praise}${firstTry ? "" : " <small class='muted' style='font:600 13px var(--sans)'>со второй попытки</small>"}</div>${esc(q.explain)}` };
+  } else {
+    haptic("error");
+    Q.feedback = { kind: "no", html: `<div class="fb-head">${skipped ? "📘 Разберёмся" : "✕ Ошибка"}</div>
+      Правильный ответ: <b>${esc(right)}</b><br><span class="muted">${esc(q.explain)}</span>
+      ${skipped ? "" : `<br><small class="muted">Задание попадёт в «Работу над ошибками».</small>`}` };
+  }
+  rerenderQuiz(false);
+}
+
+function rerenderQuiz(wrongShake) {
+  const keep = document.getElementById("ans") ? document.getElementById("ans").value : "";
+  render(false);
+  document.querySelector(".page").style.animation = "none";
+  document.querySelectorAll(".stagger > *, .seg i").forEach(e => { e.style.animation = "none"; e.style.opacity = 1; });
+  const inp = document.getElementById("ans");
+  if (inp) {
+    inp.value = Q.revealed ? keep : "";
+    if (wrongShake) inp.classList.add("wrong");
+    if (!Q.revealed) inp.focus();
+  }
+  const fb = document.querySelector(".feedback");
+  if (fb) fb.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+const norm = s => s.trim().replace(/^["'«»]+|["'«»]+$/g, "").toLowerCase().replace(/,/g, ".").replace(/\s+/g, " ");
+
+async function finishQuiz() {
+  const q = Q; Q = null;
+  go("loadingResult", {}, true);
+  let res;
+  try {
+    res = q.mode === "lesson"
+      ? await api.result({ lid: q.lid, correct: q.correct, total: q.items.length, wrong: q.wrong.map(x => x[1]), right: q.right.map(x => x[1]) })
+      : await api.review({ right: q.right, wrong: q.wrong });
+  } catch (e) {
+    toast("😕 Нет связи с сервером. Попробуй ещё раз.");
+    stack.length = 0; return go("home");
+  }
+  S = res.state;
+  go("result", { q, gained: res.gained || 0, ach: res.newAchievements || [] }, true);
+}
+
+SCREENS.loadingResult = () => `<div style="max-width:240px;margin:110px auto 0">${codeCard()}</div>
+  <p class="muted center" style="margin-top:18px">Считаем звёзды…</p>`;
+
+SCREENS.result = ({ q, gained, ach }) => {
+  const total = q.items.length, pct = Math.round(q.correct / total * 100);
+  const ok = q.mode === "review" || q.correct >= total * C.passRatio;
+  const perfect = q.correct === total;
+  after(() => { if (ok) { confetti(perfect ? 200 : 120); haptic("ok"); } setTimeout(() => showAchievements(ach), 1400); });
+  if (q.mode === "review") {
+    return `<div class="center" style="margin-top:34px">
+      ${ring(pct, { size: 150, stroke: 13, label: `${q.correct}/${total}`, sub: "с первой попытки" })}
+      <h1 style="margin:18px 0 6px;font-size:30px">${rise(S.mistakes.length ? "Хорошая работа!" : "Ошибок не осталось!")}</h1>
+      <p class="muted">${S.mistakes.length ? `Осталось на повторение: ${S.mistakes.length}` : "Ты молодец 🧹✨"}</p></div>
+      ${S.mistakes.length ? `<button class="btn shine" style="margin-top:12px" data-act="review">Продолжить</button>` : ""}
+      <button class="btn ghost" style="margin-top:10px" data-act="home">На главную</button>`;
+  }
+  const t = LTRACK[q.lid], i = t.lessons.findIndex(l => l.id === q.lid), next = t.lessons[i + 1];
+  return `<div class="center" style="margin-top:26px">
+    ${perfect || ok ? `<div class="res-ico">${ico(perfect ? "trophy" : "party-popper", 84)}</div>` : ""}
+    ${ring(pct, { size: 160, stroke: 14, label: `${q.correct}/${total}`, sub: "с 1-й попытки", color: ok ? "var(--c)" : "var(--bad)" })}
+    <h1 style="margin:18px 0 6px;font-size:30px">${rise(perfect ? "Идеально!" : ok ? "Урок пройден!" : "Почти получилось")}</h1>
+    <p class="muted" style="margin:0 0 16px">${ok ? (next ? "🔓 Открыт следующий урок" : "🎓 Курс пройден! Контрольная ждёт в боте") : "Реши с первой попытки хотя бы половину. Повтори теорию — получится 💪"}</p>
+    </div>
+    <div class="grid2">${skew(`+<span data-ticker="${gained}"></span> ${ico("star", 30)}`, "новые звёзды")}${skew(`<span data-ticker="${S.user.stars}"></span>`, "всего звёзд", esc(S.user.rank))}</div>
+    <div style="margin-top:18px">
+      ${ok && next ? `<button class="btn shine" data-act="openLesson" data-id="${next.id}">Следующий урок</button>`
+        : !ok ? `<button class="btn shine" data-act="openLesson" data-id="${q.lid}">Повторить теорию</button>` : ""}
+      <div class="grid2" style="margin-top:8px">
+        <button class="btn ghost" data-act="startQuiz" data-id="${q.lid}">Ещё раз</button>
+        <button class="btn ghost" data-act="openTrack" data-id="${t.id}">К курсу</button>
+      </div></div>`;
+};
+
+SCREENS.review = () => {
+  setAccent(myTrack().color);
+  if (!S.mistakes.length) return `${topbar("Работа над ошибками")}
+    <div class="panel center" style="padding:40px 20px"><div style="font-size:60px">✨</div>
+      <h2 style="margin:10px 0 6px">${blurIn("Ошибок нет!")}</h2><p class="muted">Все задания решены верно. Так держать!</p></div>`;
+  const groups = {};
+  S.mistakes.forEach(([lid]) => groups[lid] = (groups[lid] || 0) + 1);
+  return `${topbar("Работа над ошибками", "как в ЯКласс")}
+    <div class="panel trail center"><div style="font-size:44px">🔁</div>
+      <h2 style="margin:6px 0">${counter(S.mistakes.length)} на повторение</h2>
+      <p class="muted" style="margin:0 0 16px">Ошибки возвращаются, пока не решишь их верно</p>
+      <button class="btn shine" data-act="review">Начать (до 5 заданий)</button></div>
+    <div class="section"><h3>По темам</h3></div>
+    <div class="stagger">${Object.entries(groups).map(([lid, n]) => `<div class="panel row">
+      <span style="font-size:24px">${LESSON[lid].emoji}</span><span class="grow"><b>${esc(LESSON[lid].title)}</b><br>
+      <small class="muted">${LTRACK[lid].emoji} ${esc(LTRACK[lid].title)}</small></span><b>${n}</b></div>`).join("")}</div>`;
+};
+
+SCREENS.progress = () => {
+  setAccent(myTrack().color);
+  const all = C.tracks.reduce((a, t) => a + t.lessons.length, 0);
+  const passed = Object.keys(S.results).filter(isPassed).length;
+  const nextRank = C.ranks.find(r => r.need > S.user.stars);
+  const prevNeed = [...C.ranks].reverse().find(r => r.need <= S.user.stars).need;
+  const rankPct = nextRank ? (S.user.stars - prevNeed) / (nextRank.need - prevNeed) * 100 : 100;
+  return `<div class="topbar"><div class="grow"><small class="muted">${esc(S.user.name)}</small><h2>Мой прогресс</h2></div></div>
+    <section class="hero">${heroBg()}
+      <div class="content">
+        <div class="row">${ring(passed / all * 100, { size: 96, stroke: 10, label: `${passed}`, sub: "уроков" })}
+          <div class="grow"><span class="chip"><span class="dot"></span>${esc(S.user.rank)}</span>
+            <h1 style="font-size:36px;margin:8px 0 2px"><span data-ticker="${S.user.stars}"></span> <span class="grad-text">звёзд</span></h1>
+            <p style="font-size:13px">${nextRank ? `До «${esc(nextRank.name)}» — ${S.user.toNext} ⭐` : "Максимальное звание! 🚀"}</p></div></div>
+        <div style="margin-top:14px">${seg(rankPct, "До следующего звания")}</div>
+        <div class="stats stagger">
+          ${skew(`${ico("fire", 34)}${counter(S.user.streak)}`, "дней подряд")}
+          ${skew(counter(Object.values(S.results).filter(([b, t]) => b === t).length), "без ошибок")}
+          ${skew(counter(S.mistakes.length), "на повторении")}
+        </div>
+      </div>
+    </section>
+    <div class="section"><h3>Значки</h3><small class="muted">${S.achievements.length} из ${C.achievements.length}</small></div>
+    <div class="badges stagger">${C.achievements.map(a => {
+      const got = S.achievements.includes(a.code);
+      return `<button class="badge ${got ? "got" : "locked"}" data-act="badgeInfo" data-code="${a.code}"><span class="e">${a.emoji}</span><b>${esc(a.title)}</b></button>`;
+    }).join("")}</div>
+    <div class="section"><h3>Курсы</h3></div>
+    <div class="stagger">${C.tracks.map(t => { const d = passedCount(t); return `<div class="panel" style="--c:${t.color}">
+      <div class="row" style="margin-bottom:10px"><span style="font-size:22px">${t.emoji}</span><b class="grow">${esc(t.title)}</b><small class="muted">${gradesLabel(t)}</small></div>
+      ${seg(d / t.lessons.length * 100, `${d} из ${t.lessons.length} уроков`)}</div>`; }).join("")}</div>`;
+};
+
+SCREENS.top = ({ tab = "all" }) => {
+  setAccent(myTrack().color);
+  const rows = tab === "week" ? S.topWeek : S.top;
+  const me = S.user.id;
+  const podium = [rows[1], rows[0], rows[2]];
+  const colors = ["#c9c5bc", "#e3b341", "#d9946b"], heights = [86, 118, 66];
+  return `<div class="topbar"><div class="grow"><small class="muted">${esc(C.school)}</small><h2>Рейтинг</h2></div>${ico("trophy", 34)}</div>
+    <div class="tabs"><span class="tab-ind" style="transform:translateX(${tab === "week" ? 100 : 0}%)"></span>
+      <button class="${tab === "all" ? "on" : ""}" data-act="topTab" data-tab="all">Школа</button>
+      <button class="${tab === "week" ? "on" : ""}" data-act="topTab" data-tab="week">Неделя</button></div>
+    ${rows.length ? `<div class="podium">${podium.map((r, k) => r ? `<div class="p">
+      <div class="av" style="background:${colors[k]}">${esc((r.name || "?")[0])}</div>
+      <small><b>${esc(r.name)}</b></small><div class="muted" style="font-size:12px">${r.stars} ⭐</div>
+      <div class="col" style="height:${heights[k]}px;background:${colors[k]};animation-delay:${k * .12}s">${[2, 1, 3][k]}</div></div>` : `<div class="p"></div>`).join("")}</div>` : ""}
+    <div class="panel stagger" style="padding:6px 12px">${rows.length ? rows.map((r, i) => `
+      <div class="lb-row ${r.id === me ? "me" : ""}"><b style="width:28px;font-family:var(--serif)">${["🥇", "🥈", "🥉"][i] || i + 1}</b>
+        <span class="grow"><b>${esc(r.name)}</b>${r.id === me ? " <small class='muted'>· ты</small>" : ""}<br><small class="muted">${r.grade ? r.grade + " класс" : ""}</small></span>
+        <b>${r.stars} ⭐</b></div>`).join("") : `<p class="center muted">Пока пусто — стань первым! 🚀</p>`}</div>
+    ${tab === "week" ? `<p class="center muted" style="font-size:12.5px">Рейтинг недели обнуляется каждый понедельник — у всех равные шансы</p>` : ""}`;
+};
+
+SCREENS.glossary = () => `${topbar("Справочник", "нажми на карточку, чтобы перевернуть")}
+  <div class="grid2 stagger">${C.glossary.map(g => `
+    <button class="flip" data-act="flip"><span class="flip-inner" style="display:block">
+      <span class="flip-face flip-front">${esc(g.term)}</span>
+      <span class="flip-face flip-back">${esc(g.desc)}</span></span></button>`).join("")}</div>`;
+
+// ─────────────── действия ───────────────
+const ACTIONS = {
+  back,
+  home: () => { stack.length = 0; go("home"); },
+  async grade(el) {
+    haptic("medium");
+    S = await api.grade(+el.dataset.g);
+    stack.length = 0; go("home");
+  },
+  kodik(el) { openKodik(el.dataset.lid, el.dataset.qi); },
+  theme() {
+    store.set("kk_theme", isLight() ? "dark" : "light");
+    document.documentElement.classList.add("theme-anim");
+    applyTheme(); setTimeout(() => document.documentElement.classList.remove("theme-anim"), 500);
+    tg && tg.HapticFeedback && tg.HapticFeedback.selectionChanged();
+  },
+  playVideo(el) {
+    el.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${el.dataset.vid}?rel=0&autoplay=1&playsinline=1" title="Видео-объяснение"
+      allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>`;
+    el.removeAttribute("data-act"); el.classList.add("playing");
+  },
+  openTrack: el => go("track", { id: el.dataset.id }),
+  openLesson(el) {
+    const id = el.dataset.id;
+    if (!isUnlocked(id)) { haptic("error"); return toast("🔒 Сначала пройди предыдущий урок"); }
+    haptic(); go("lesson", { id, step: 0 });
+  },
+  step: el => go("lesson", { id: el.dataset.id, step: +el.dataset.step }, true),
+  startQuiz(el) { const id = el.dataset.id; startSession("lesson", LESSON[id].quiz.map((_, i) => [id, i]), id); },
+  review() {
+    if (!S.mistakes.length) return toast("Ошибок нет 🎉");
+    startSession("review", [...S.mistakes].sort(() => Math.random() - .5).slice(0, 5), null);
+  },
+  pick(el) { const i = +el.dataset.i, [lid, qi] = Q.items[Q.pos]; answer(i === LESSON[lid].quiz[qi].answer, i); },
+  checkInput() {
+    const inp = document.getElementById("ans");
+    if (!inp.value.trim()) return inp.focus();
+    const [lid, qi] = Q.items[Q.pos], q = LESSON[lid].quiz[qi];
+    answer(q.answers.map(norm).includes(norm(inp.value)), null);
+  },
+  skip: () => answer(false, null, true),
+  next() {
+    Q.pos++; Q.tries = 0; Q.excluded = []; Q.revealed = false; Q.feedback = null; Q.lastPick = null;
+    if (Q.pos >= Q.items.length) return finishQuiz();
+    go("quiz", {}, true);
+  },
+  topTab(el) {
+    const ind = document.querySelector(".tab-ind");
+    if (ind) ind.style.transform = `translateX(${el.dataset.tab === "week" ? 100 : 0}%)`;
+    setTimeout(() => go("top", { tab: el.dataset.tab }, true), 160);
+  },
+  flip: el => { el.classList.toggle("on"); haptic(); },
+  badgeInfo(el) { const a = ACH[el.dataset.code]; toast(`${a.emoji} <b>${esc(a.title)}</b> — ${esc(a.desc)}`, 2600); },
+};
+
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-act]");
+  if (a) { e.preventDefault(); return ACTIONS[a.dataset.act](a); }
+  const n = e.target.closest("[data-nav]");
+  if (n) { haptic(); return navTo(n.dataset.nav); }
+  const g = e.target.closest("[data-go]");
+  if (g) { haptic(); go(g.dataset.go); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "ans") ACTIONS.checkInput(); });
+
+// ─────────────── темы ───────────────
+const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+function isLight() {
+  const m = store.get("kk_theme");
+  if (m === "light" || m === "dark") return m === "light";
+  return tg && tg.colorScheme ? tg.colorScheme === "light" : matchMedia("(prefers-color-scheme: light)").matches;
+}
+function applyTheme() {
+  const light = isLight();
+  document.documentElement.classList.toggle("light", light);
+  const bg = light ? "#f5f4ee" : "#161514";
+  if (tg) try { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); } catch (e) {}
+  document.querySelectorAll(".theme-toggle").forEach(b => { b.setAttribute("aria-pressed", light); b.innerHTML = ico(light ? "sun" : "moon", 30); });
+}
+
+// ─────────────── старт ───────────────
+async function boot() {
+  applyTheme();
+  if (tg) { tg.ready(); tg.expand(); tg.BackButton.onClick(back); }
+  setAccent("#d97757");
+  go("loading");
+  try { S = await api.me(); } catch (e) {
+    $app.innerHTML = `<div class="panel center" style="margin-top:40px"><div style="font-size:48px">😕</div>
+      <h2>Не удалось загрузить</h2><p class="muted">Проверьте интернет и откройте приложение ещё раз.</p></div>`;
+    return;
+  }
+  stack.length = 0;
+  go(S.user.grade ? "home" : "grade");
+}
+boot();
+})();
