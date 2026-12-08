@@ -613,3 +613,11 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .folder-body{transition:transform .2s var(--ease)}
 .spot::before{opacity:0!important}
 .spot.lit::before{opacity:.55!important}
+.spot::before,.spot.lit::before{display:none!important}
+.folder{display:block;overflow:visible;background:none;border:0;padding:0;border-radius:var(--r)}
+
+/* четыре раздела на главной — без анимаций */
+.static-grid,.static-grid *,.static-grid *::before,.static-grid *::after{animation:none!important;transition:none!important}
+.static-grid>*{opacity:1!important;transform:none!important}
+.static-grid .folder:active .folder-body{transform:none}
+.static-grid .aico{animation:none!important}

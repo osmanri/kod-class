@@ -618,7 +618,7 @@ SCREENS.home = () => {
   </div>
 
   <div class="section"><h3>Разделы</h3></div>
-  <div class="grid2 stagger">
+  <div class="grid2 static-grid">
     ${folder("Ошибки", `${S.mistakes.length ? `<span class="badge-count">${S.mistakes.length}</span>` : ""}<span class="tile-ico">🔁</span>
       <span class="tile-title">Повторение</span><span class="tile-sub">${S.mistakes.length ? "есть что исправить" : "всё чисто ✨"}</span>`, `data-go="review"`, "spot")}
     ${folder("Значки", `<span class="tile-ico">🎖</span><span class="tile-title">${S.achievements.length} из ${C.achievements.length}</span>
