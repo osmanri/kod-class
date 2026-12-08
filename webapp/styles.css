@@ -707,3 +707,10 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .node .pem{width:1.05em;height:1.05em;vertical-align:middle}
 .track-emoji .pem{width:30px;height:30px}.badge .e .pem{width:1.2em;height:1.2em}
 .big-emoji .pem{width:1.1em;height:1.1em;vertical-align:middle}
+
+/* переключатель языка: ползунок ҚАЗ | РУС, активный язык подсвечен */
+.lang-toggle{position:relative;display:grid;grid-template-columns:1fr 1fr;align-items:center;width:92px;height:38px;padding:3px;border-radius:12px;background:var(--panel-2,var(--panel));border:1px solid var(--line)}
+.lang-toggle span{position:relative;z-index:1;text-align:center;font:800 12px var(--sans);letter-spacing:.03em;color:var(--muted);transition:color .25s}
+.lang-toggle .lt-knob{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:9px;background:var(--c,#d97757);box-shadow:0 2px 0 color-mix(in srgb,var(--c,#d97757) 55%,#000);transition:transform .3s var(--spring,ease)}
+.lang-toggle.ru .lt-knob{transform:translateX(100%)}
+.lang-toggle.kk .lt-kk,.lang-toggle.ru .lt-ru{color:var(--on-c,#fff)}

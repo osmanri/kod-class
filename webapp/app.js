@@ -695,7 +695,7 @@ function openKodik(lid, qi) {
 }
 
 const brandbar = () => `<div class="brandbar"><span class="brand"><svg class="brand-logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="116" fill="#d97757"/>  <g transform="translate(0 20)" fill="none" stroke="#f5f4ee" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">    <!-- открытая книга -->    <path d="M256 188 C216 160 164 156 112 170 V344 C164 330 216 334 256 362 C296 334 348 330 400 344 V170 C348 156 296 160 256 188 Z"/>    <path d="M256 188 V362"/>    <!-- код-скобки на страницах -->    <path d="M206 232 L172 262 L206 292"/>    <path d="M306 232 L340 262 L306 292"/>  </g>  <!-- искра знания над книгой -->  <circle cx="256" cy="132" r="18" fill="#161514"/></svg><span class="brand-name">InfoBilim</span></span>
-  <button class="lang-toggle" data-act="lang" aria-label="Язык / Тіл">${LANG === "kk" ? "РУС" : "ҚАЗ"}</button>
+  <button class="lang-toggle ${LANG}" data-act="lang" role="switch" aria-checked="${LANG === "kk"}" aria-label="Язык / Тіл"><i class="lt-knob"></i><span class="lt-kk">ҚАЗ</span><span class="lt-ru">РУС</span></button>
   <button class="theme-toggle" data-act="theme" aria-label="Сменить тему" aria-pressed="${isLight()}">${ico(isLight() ? "sun" : "moon", 30)}</button></div>`;
 
 const BACK_ICO = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`;
