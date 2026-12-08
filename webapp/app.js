@@ -1,4 +1,4 @@
-/* Код-класс · Mini App
+/* InfoBilim · Mini App
    Работает внутри Telegram (общий прогресс с ботом через API)
    или в обычном браузере в демо-режиме (прогресс в localStorage). */
 (() => {
@@ -539,8 +539,8 @@ async function showAchievements(codes) {
 
 /* Иконки: линейный набор Lucide (MIT), рисуется маской и берёт цвет текста — одинаково на iOS, Android и ПК.
    Эмодзи в тексте автоматически заменяются на линейные иконки. */
-const ICON = { "pc-robot": "monitor", "check-mark": "check", "cross-mark": "x", check: "circle-check", chat: "bot", lock: "lock", moon: "moon", sun: "sun" };
-const COLORED = window.CICONS || {};   // цветные акценты: огонь, звезда, кубок, ракета, галочка…
+const ICON = { fire: "flame", "medal-1": "medal", "medal-2": "medal", "medal-3": "medal", "sports-medal": "medal", "military-medal": "award", bulb: "lightbulb", glow: "sun", "pc-robot": "monitor", "check-mark": "check", "cross-mark": "x", check: "circle-check", chat: "bot", lock: "lock", moon: "moon", sun: "sun" };
+const COLORED = {};   // все иконки линейные (цветные не используются)   // цветные акценты: огонь, звезда, кубок, ракета, галочка…
 const cSrc = n => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(COLORED[n] || "");
 (() => { const st = document.createElement("style");
   st.textContent = Object.entries(window.ICONS || {}).map(([n, v]) =>
@@ -641,7 +641,7 @@ function openKodik(lid, qi) {
   renderChat(); setTimeout(() => wrap.querySelector("input").focus(), 250);
 }
 
-const brandbar = () => `<div class="brandbar"><span class="brand"><span class="brand-name">Код-класс</span></span>
+const brandbar = () => `<div class="brandbar"><span class="brand"><svg class="brand-logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="116" fill="#d97757"/>  <g transform="translate(0 20)" fill="none" stroke="#f5f4ee" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">    <!-- открытая книга -->    <path d="M256 188 C216 160 164 156 112 170 V344 C164 330 216 334 256 362 C296 334 348 330 400 344 V170 C348 156 296 160 256 188 Z"/>    <path d="M256 188 V362"/>    <!-- код-скобки на страницах -->    <path d="M206 232 L172 262 L206 292"/>    <path d="M306 232 L340 262 L306 292"/>  </g>  <!-- искра знания над книгой -->  <circle cx="256" cy="132" r="18" fill="#161514"/></svg><span class="brand-name">InfoBilim</span></span>
   <button class="lang-toggle" data-act="lang" aria-label="Язык / Тіл">${LANG === "kk" ? "РУС" : "ҚАЗ"}</button>
   <button class="theme-toggle" data-act="theme" aria-label="Сменить тему" aria-pressed="${isLight()}">${ico(isLight() ? "sun" : "moon", 30)}</button></div>`;
 

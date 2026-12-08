@@ -39,7 +39,7 @@ def make_certificate(name: str, track_title: str, grades: str, correct: int, tot
 
     cx = W // 2
     d.text((cx, 190), "СЕРТИФИКАТ", font=_f("SourceSerif4-SemiBold.ttf", 104), fill=c, anchor="mm")
-    d.text((cx, 270), "Код-класс · " + SCHOOL_NAME, font=_f("Manrope-SemiBold.ttf", 34), fill=(110, 110, 120), anchor="mm")
+    d.text((cx, 270), "InfoBilim · " + SCHOOL_NAME, font=_f("Manrope-SemiBold.ttf", 34), fill=(110, 110, 120), anchor="mm")
     d.text((cx, 380), "подтверждает, что", font=_f("Manrope-Regular.ttf", 36), fill=(80, 80, 90), anchor="mm")
 
     nf = _f("SourceSerif4-SemiBold.ttf", 92)

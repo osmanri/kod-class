@@ -1,4 +1,4 @@
-"""Telegram-бот «Инфобілім» — минималистичный: учёба только в Mini App, бот открывает приложение и отвечает как помощник Кодик.
+"""Telegram-бот «InfoBilim» — минималистичный: учёба только в Mini App, бот открывает приложение и отвечает как помощник Кодик.
 
 Запуск:  python bot.py   (токен берётся из .env → BOT_TOKEN)
 Прогресс учеников хранится в самом приложении (Telegram Cloud Storage), бот его не дублирует.
@@ -14,7 +14,7 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import (BotCommand, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup,
+from aiogram.types import (BotCommand, FSInputFile, InputMediaPhoto, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup,
                            MenuButtonWebApp, Message, WebAppInfo)
 
 import assistant
@@ -26,6 +26,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 dp = Dispatcher()
 
 _ai: dict[int, list] = {}      # пользователи, которые сейчас говорят с Кодиком → история диалога
+_photo_id: dict[str, str] = {}   # file_id баннеров после первой отправки (быстрее и без повторной загрузки)
 _last: dict[int, int] = {}     # id последнего сообщения бота в чате: при новом экране старое удаляется
 _LANG_FILE = BASE_DIR / "data_lang.json"
 try:
@@ -48,11 +49,11 @@ def set_lang(uid: int, lang: str):
 
 T = {
     "ru": {
-        "open": "Открыть Инфобілім", "kodik": "Спросить Кодика", "help": "Помощь", "lang": "Қазақша", "back": "Назад",
+        "open": "Открыть InfoBilim", "kodik": "Спросить Кодика", "help": "Помощь", "lang": "Қазақша", "back": "Назад",
         "end": "Закончить", "lessons": "К урокам",
-        "welcome": "<b>Инфобілім</b>\n\nУроки информатики и программирования для 1–11 классов — на русском и казахском.\n"
+        "welcome": "<b>InfoBilim</b>\n\nУроки информатики и программирования для 1–11 классов — на русском и казахском.\n"
                    "Всё обучение внутри приложения, прогресс сохраняется за тобой.",
-        "help_t": "Как это работает\n\n• Нажми «Открыть Инфобілім» — выбери класс и учись.\n"
+        "help_t": "Как это работает\n\n• Нажми «Открыть InfoBilim» — выбери класс и учись.\n"
                   "• Прогресс, звёзды и значки сохраняются в твоём Telegram-аккаунте.\n"
                   "• Кодик подскажет, если застрял: спроси здесь или внутри урока.\n\nКоманды: /start · /kodik · /help",
         "kodik_t": "<b>Кодик на связи</b>\nСпроси про информатику, Python или Scratch. Подскажу, но готовый ответ на задание не скажу.\n\n<i>Напиши вопрос сообщением.</i>",
@@ -60,11 +61,11 @@ T = {
         "noapp": "Приложение ещё не подключено: укажите WEBAPP_URL в .env", "fail": "Не получилось отправить ответ, спроси ещё раз",
     },
     "kk": {
-        "open": "Инфобілімді ашу", "kodik": "Кодиктен сұрау", "help": "Көмек", "lang": "Русский", "back": "Артқа",
+        "open": "InfoBilim ашу", "kodik": "Кодиктен сұрау", "help": "Көмек", "lang": "Русский", "back": "Артқа",
         "end": "Аяқтау", "lessons": "Сабақтарға",
-        "welcome": "<b>Инфобілім</b>\n\n1–11 сыныптарға арналған информатика және бағдарламалау сабақтары — қазақ және орыс тілдерінде.\n"
+        "welcome": "<b>InfoBilim</b>\n\n1–11 сыныптарға арналған информатика және бағдарламалау сабақтары — қазақ және орыс тілдерінде.\n"
                    "Оқу толығымен қосымшаның ішінде, прогресің өзіңде сақталады.",
-        "help_t": "Қалай жұмыс істейді\n\n• «Инфобілімді ашу» түймесін бас, сыныбыңды таңда да оқы.\n"
+        "help_t": "Қалай жұмыс істейді\n\n• «InfoBilim ашу» түймесін бас, сыныбыңды таңда да оқы.\n"
                   "• Прогресс, жұлдыздар мен белгілер Telegram аккаунтыңда сақталады.\n"
                   "• Қиналсаң, Кодик көмектеседі: осында немесе сабақ ішінде сұра.\n\nПәрмендер: /start · /kodik · /help",
         "kodik_t": "<b>Кодик байланыста</b>\nИнформатика, Python немесе Scratch туралы сұра. Кеңес беремін, бірақ дайын жауапты айтпаймын.\n\n<i>Сұрағыңды хабарламамен жаз.</i>",
@@ -108,28 +109,48 @@ def lang_kb(uid: int) -> InlineKeyboardMarkup:
                                                  ] + ([[b(uid, "back", "home")]] if str(uid) in _lang else []))
 
 
-LANG_FIRST = "<b>Инфобілім</b>\n\nТілді таңдаңыз · Выберите язык"
+LANG_FIRST = "<b>InfoBilim</b>\n\nТілді таңдаңыз · Выберите язык"
 
 
 async def ask_lang(message: Message):
     await show(message.bot, message.chat.id, message.from_user.id, LANG_FIRST, lang_kb(message.from_user.id), message)
 
 
+def banner(uid: int):
+    p = BASE_DIR / "banners" / f"brand_{lang_of(uid)}.png"
+    return _photo_id.get(p.name) or (FSInputFile(p) if p.exists() else None), p.name
+
+
+def _remember(name: str, m: Message):
+    if m.photo and name not in _photo_id:
+        _photo_id[name] = m.photo[-1].file_id
+
+
 async def show(bot: Bot, chat_id: int, uid: int, text: str, markup: InlineKeyboardMarkup, user_msg: Message | None = None):
-    """Один экран за раз: удаляем сообщение пользователя и предыдущий экран бота, шлём новый."""
+    """Один экран за раз: удаляем сообщение пользователя и предыдущий экран бота, шлём новый (с баннером)."""
     for mid in (user_msg.message_id if user_msg else None, _last.pop(chat_id, None)):
         if mid:
             try:
                 await bot.delete_message(chat_id, mid)
             except TelegramBadRequest:
                 pass
-    m = await bot.send_message(chat_id, text, reply_markup=markup)
+    photo, name = banner(uid)
+    if photo:
+        m = await bot.send_photo(chat_id, photo, caption=text, reply_markup=markup)
+        _remember(name, m)
+    else:
+        m = await bot.send_message(chat_id, text, reply_markup=markup)
     _last[chat_id] = m.message_id
 
 
 async def edit(cb: CallbackQuery, text: str, markup: InlineKeyboardMarkup):
+    photo, name = banner(cb.from_user.id)
     try:
-        await cb.message.edit_text(text, reply_markup=markup)
+        if not photo:
+            raise TelegramBadRequest(method=None, message="no banner")
+        m = await cb.message.edit_media(InputMediaPhoto(media=photo, caption=text, parse_mode="HTML"), reply_markup=markup)
+        if isinstance(m, Message):
+            _remember(name, m)
         _last[cb.message.chat.id] = cb.message.message_id
     except TelegramBadRequest:
         await show(cb.bot, cb.message.chat.id, cb.from_user.id, text, markup)
@@ -268,8 +289,8 @@ async def main():
     if WEB_PORT:
         await webapp_server.start(bot, WEB_PORT)
         logging.info("Mini App сервер: http://0.0.0.0:%s", WEB_PORT)
-    if WEBAPP_URL:  # кнопка «Инфобілім» рядом с полем ввода
-        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="Инфобілім", web_app=WebAppInfo(url=WEBAPP_URL)))
+    if WEBAPP_URL:  # кнопка «InfoBilim» рядом с полем ввода
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="InfoBilim", web_app=WebAppInfo(url=WEBAPP_URL)))
     logging.info("Бот запущен")
     await dp.start_polling(bot)
 
