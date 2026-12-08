@@ -513,7 +513,7 @@ code, pre { font-family: var(--mono); }
 @keyframes eyes{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
 .kodik-wrap{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end}
 .kodik-wrap .sheet-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.5);opacity:1}
-.kodik-sheet{position:relative;width:100%;max-height:82vh;height:560px;background:var(--bg);border-radius:26px 26px 0 0;border:1px solid var(--line-2);display:flex;flex-direction:column;animation:sheetup .35s var(--spring)}
+.kodik-sheet{position:relative;width:100%;max-height:88vh;height:640px;background:var(--bg);border-radius:26px 26px 0 0;border:1px solid var(--line-2);display:flex;flex-direction:column;animation:sheetup .35s var(--spring)}
 @keyframes sheetup{from{transform:translateY(100%)}}
 .kodik-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
 .kodik-head .kodik-ico{color:var(--text)}.kodik-head small{display:block}
@@ -666,7 +666,7 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .kmsg p{white-space:pre-line}
 .kodik-cam{flex:none;width:48px;display:grid;place-items:center;border-radius:14px;border:1px solid var(--line-2);background:var(--panel);color:var(--text);cursor:pointer}
 .kodik-cam:active{transform:scale(.94)}
-.kmsg-img{display:block;max-width:100%;max-height:220px;border-radius:12px;margin-bottom:8px;object-fit:cover}
+.kmsg-img{display:block;max-width:100%;max-height:110px;border-radius:12px;margin-bottom:8px;object-fit:cover}
 
 /* ── «Ещё одно задание» от ИИ ── */
 .sim-btn{margin-top:12px;display:flex;align-items:center;justify-content:center;gap:8px}
