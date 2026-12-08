@@ -4,6 +4,7 @@
 Прогресс учеников хранится в самом приложении (Telegram Cloud Storage), бот его не дублирует.
 """
 import asyncio
+import json
 import logging
 import os
 
@@ -19,108 +20,187 @@ from aiogram.types import (BotCommand, CallbackQuery, InlineKeyboardButton, Inli
 import assistant
 import db
 import webapp_server
-from config import ADMIN_IDS, BOT_TOKEN, WEB_PORT, WEBAPP_URL
+from config import ADMIN_IDS, BASE_DIR, BOT_TOKEN, WEB_PORT, WEBAPP_URL
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 dp = Dispatcher()
 
 _ai: dict[int, list] = {}      # пользователи, которые сейчас говорят с Кодиком → история диалога
+_last: dict[int, int] = {}     # id последнего сообщения бота в чате: при новом экране старое удаляется
+_LANG_FILE = BASE_DIR / "data_lang.json"
+try:
+    _lang: dict[str, str] = json.loads(_LANG_FILE.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    _lang = {}
 
 
-def open_btn(text="Открыть Инфобілім") -> InlineKeyboardButton:
+def lang_of(uid: int) -> str:
+    return _lang.get(str(uid), "ru")
+
+
+def set_lang(uid: int, lang: str):
+    _lang[str(uid)] = lang
+    try:
+        _LANG_FILE.write_text(json.dumps(_lang), encoding="utf-8")
+    except OSError:
+        pass
+
+
+T = {
+    "ru": {
+        "open": "Открыть Инфобілім", "kodik": "Спросить Кодика", "help": "Помощь", "lang": "Қазақша", "back": "Назад",
+        "end": "Закончить", "lessons": "К урокам",
+        "welcome": "<b>Инфобілім</b>\n\nУроки информатики и программирования для 1–11 классов — на русском и казахском.\n"
+                   "Всё обучение внутри приложения, прогресс сохраняется за тобой.",
+        "help_t": "Как это работает\n\n• Нажми «Открыть Инфобілім» — выбери класс и учись.\n"
+                  "• Прогресс, звёзды и значки сохраняются в твоём Telegram-аккаунте.\n"
+                  "• Кодик подскажет, если застрял: спроси здесь или внутри урока.\n\nКоманды: /start · /kodik · /help",
+        "kodik_t": "<b>Кодик на связи</b>\nСпроси про информатику, Python или Scratch. Подскажу, но готовый ответ на задание не скажу.\n\n<i>Напиши вопрос сообщением.</i>",
+        "lang_t": "Выбери язык бота и приложения", "lang_done": "Язык: русский",
+        "noapp": "Приложение ещё не подключено: укажите WEBAPP_URL в .env", "fail": "Не получилось отправить ответ, спроси ещё раз",
+    },
+    "kk": {
+        "open": "Инфобілімді ашу", "kodik": "Кодиктен сұрау", "help": "Көмек", "lang": "Русский", "back": "Артқа",
+        "end": "Аяқтау", "lessons": "Сабақтарға",
+        "welcome": "<b>Инфобілім</b>\n\n1–11 сыныптарға арналған информатика және бағдарламалау сабақтары — қазақ және орыс тілдерінде.\n"
+                   "Оқу толығымен қосымшаның ішінде, прогресің өзіңде сақталады.",
+        "help_t": "Қалай жұмыс істейді\n\n• «Инфобілімді ашу» түймесін бас, сыныбыңды таңда да оқы.\n"
+                  "• Прогресс, жұлдыздар мен белгілер Telegram аккаунтыңда сақталады.\n"
+                  "• Қиналсаң, Кодик көмектеседі: осында немесе сабақ ішінде сұра.\n\nПәрмендер: /start · /kodik · /help",
+        "kodik_t": "<b>Кодик байланыста</b>\nИнформатика, Python немесе Scratch туралы сұра. Кеңес беремін, бірақ дайын жауапты айтпаймын.\n\n<i>Сұрағыңды хабарламамен жаз.</i>",
+        "lang_t": "Бот пен қосымша тілін таңда", "lang_done": "Тіл: қазақша",
+        "noapp": "Қосымша әлі қосылмаған: .env ішінде WEBAPP_URL көрсетіңіз", "fail": "Жауапты жіберу мүмкін болмады, қайта сұра",
+    },
+}
+
+
+def tx(uid: int, key: str) -> str:
+    return T[lang_of(uid)][key]
+
+
+def open_btn(uid: int, text: str | None = None) -> InlineKeyboardButton:
+    text = text or tx(uid, "open")
     if WEBAPP_URL:
-        return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=WEBAPP_URL))
+        url = WEBAPP_URL + ("?lang=kk" if lang_of(uid) == "kk" else "")
+        return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=url))
     return InlineKeyboardButton(text=text, callback_data="noapp")
 
 
-def main_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [open_btn()],
-        [InlineKeyboardButton(text="Спросить Кодика", callback_data="kodik"),
-         InlineKeyboardButton(text="Помощь", callback_data="help")],
-    ])
+def b(uid: int, key: str, data: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=tx(uid, key), callback_data=data)
 
 
-def kodik_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[open_btn("К урокам")], [InlineKeyboardButton(text="Закончить", callback_data="kodik_end")]])
+def main_kb(uid: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[open_btn(uid)], [b(uid, "kodik", "kodik"), b(uid, "help", "help")], [b(uid, "lang", "lang")]])
 
 
-def back_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[open_btn()], [InlineKeyboardButton(text="Назад", callback_data="home")]])
+def kodik_kb(uid: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[open_btn(uid, tx(uid, "lessons"))], [b(uid, "back", "kodik_end")]])
 
 
-WELCOME = ("<b>Инфобілім</b>\n\nУроки информатики и программирования для 1–11 классов — на русском и казахском.\n"
-           "Всё обучение внутри приложения, прогресс сохраняется за тобой.")
-HELP = ("Как это работает\n\n• Нажми «Открыть Инфобілім» — выбери класс и учись.\n"
-        "• Прогресс, звёзды и значки сохраняются в твоём Telegram-аккаунте.\n"
-        "• Кодик подскажет, если застрял: спроси здесь или внутри урока.\n\n"
-        "Команды: /start · /kodik · /help")
+def back_kb(uid: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[open_btn(uid)], [b(uid, "back", "home")]])
+
+
+def lang_kb(uid: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Русский", callback_data="setlang:ru"),
+                                                  InlineKeyboardButton(text="Қазақша", callback_data="setlang:kk")],
+                                                 [b(uid, "back", "home")]])
+
+
+async def show(bot: Bot, chat_id: int, uid: int, text: str, markup: InlineKeyboardMarkup, user_msg: Message | None = None):
+    """Один экран за раз: удаляем сообщение пользователя и предыдущий экран бота, шлём новый."""
+    for mid in (user_msg.message_id if user_msg else None, _last.pop(chat_id, None)):
+        if mid:
+            try:
+                await bot.delete_message(chat_id, mid)
+            except TelegramBadRequest:
+                pass
+    m = await bot.send_message(chat_id, text, reply_markup=markup)
+    _last[chat_id] = m.message_id
 
 
 async def edit(cb: CallbackQuery, text: str, markup: InlineKeyboardMarkup):
     try:
         await cb.message.edit_text(text, reply_markup=markup)
+        _last[cb.message.chat.id] = cb.message.message_id
     except TelegramBadRequest:
-        await cb.message.answer(text, reply_markup=markup)
+        await show(cb.bot, cb.message.chat.id, cb.from_user.id, text, markup)
 
 
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
-    db.upsert_user(message.from_user.id, message.from_user.full_name or "Ученик")
-    _ai.pop(message.from_user.id, None)
-    await message.answer(WELCOME, reply_markup=main_kb())
+    uid = message.from_user.id
+    db.upsert_user(uid, message.from_user.full_name or "Ученик")
+    _ai.pop(uid, None)
+    await show(message.bot, message.chat.id, uid, tx(uid, "welcome"), main_kb(uid), message)
 
 
 @dp.message(Command("help"))
 async def cmd_help(message: Message):
-    await message.answer(HELP, reply_markup=back_kb())
+    uid = message.from_user.id
+    await show(message.bot, message.chat.id, uid, tx(uid, "help_t"), back_kb(uid), message)
 
 
 @dp.message(Command("kodik"))
 async def cmd_kodik(message: Message):
-    await _kodik_on(message.from_user.id, message)
-
-
-async def _kodik_on(uid: int, message: Message):
+    uid = message.from_user.id
     _ai[uid] = []
-    await message.answer("<b>Кодик на связи</b>\nСпроси про информатику, Python или Scratch. Подскажу, но готовый ответ на задание не скажу.\n\n"
-                         "<i>Напиши вопрос сообщением.</i>", reply_markup=kodik_kb())
+    await show(message.bot, message.chat.id, uid, tx(uid, "kodik_t"), kodik_kb(uid), message)
 
 
 @dp.callback_query(F.data == "home")
 async def cb_home(cb: CallbackQuery):
-    _ai.pop(cb.from_user.id, None)
+    uid = cb.from_user.id
+    _ai.pop(uid, None)
     await cb.answer()
-    await edit(cb, WELCOME, main_kb())
+    await edit(cb, tx(uid, "welcome"), main_kb(uid))
 
 
 @dp.callback_query(F.data == "help")
 async def cb_help(cb: CallbackQuery):
     await cb.answer()
-    await edit(cb, HELP, back_kb())
+    await edit(cb, tx(cb.from_user.id, "help_t"), back_kb(cb.from_user.id))
 
 
 @dp.callback_query(F.data == "kodik")
 async def cb_kodik(cb: CallbackQuery):
+    uid = cb.from_user.id
+    _ai[uid] = []
     await cb.answer()
-    await _kodik_on(cb.from_user.id, cb.message)
+    await edit(cb, tx(uid, "kodik_t"), kodik_kb(uid))
 
 
 @dp.callback_query(F.data == "kodik_end")
 async def cb_kodik_end(cb: CallbackQuery):
-    _ai.pop(cb.from_user.id, None)
-    await cb.answer("Кодик ждёт тебя снова")
-    await edit(cb, WELCOME, main_kb())
+    uid = cb.from_user.id
+    _ai.pop(uid, None)
+    await cb.answer()
+    await edit(cb, tx(uid, "welcome"), main_kb(uid))
+
+
+@dp.callback_query(F.data == "lang")
+async def cb_lang(cb: CallbackQuery):
+    await cb.answer()
+    await edit(cb, tx(cb.from_user.id, "lang_t"), lang_kb(cb.from_user.id))
+
+
+@dp.callback_query(F.data.startswith("setlang:"))
+async def cb_setlang(cb: CallbackQuery):
+    uid = cb.from_user.id
+    set_lang(uid, cb.data.split(":")[1])
+    await cb.answer(tx(uid, "lang_done"))
+    await edit(cb, tx(uid, "welcome"), main_kb(uid))
 
 
 @dp.callback_query(F.data == "noapp")
 async def cb_noapp(cb: CallbackQuery):
-    await cb.answer("Приложение ещё не подключено: укажите WEBAPP_URL в .env", show_alert=True)
+    await cb.answer(tx(cb.from_user.id, "noapp"), show_alert=True)
 
 
 @dp.message(Command("myid"))
 async def cmd_myid(message: Message):
-    await message.answer(f"Твой Telegram ID: <code>{message.from_user.id}</code>")
+    await message.answer(f"ID: <code>{message.from_user.id}</code>")
 
 
 @dp.message(Command("broadcast"), F.from_user.id.in_(ADMIN_IDS))
@@ -135,24 +215,32 @@ async def cmd_broadcast(message: Message, command: CommandObject, bot: Bot):
         except (TelegramForbiddenError, TelegramBadRequest):
             pass
         await asyncio.sleep(0.05)
-    await message.answer(f"Отправлено: {n}")
+    await message.answer(f"OK: {n}")
 
 
 @dp.message(F.text)
 async def on_text(message: Message):
     uid = message.from_user.id
     if uid not in _ai:
-        return await message.answer("Учёба — в приложении", reply_markup=main_kb())
+        return await show(message.bot, message.chat.id, uid, tx(uid, "welcome"), main_kb(uid), message)
     hist = _ai[uid]
     await message.bot.send_chat_action(message.chat.id, "typing")
-    u = db.get_user(uid) or {"grade": None}
-    answer = await assistant.ask(uid, u["grade"], message.text, None, None, hist)
+    u = db.get_user(uid)
+    answer = await assistant.ask(uid, u["grade"] if u else None, message.text, None, None, hist, lang_of(uid))
     hist += [{"role": "user", "text": message.text}, {"role": "model", "text": answer}]
     del hist[:-8]
+    # в диалоге с Кодиком вопрос ученика остаётся, а старый ответ и кнопки заменяются новыми
+    old = _last.pop(message.chat.id, None)
+    if old:
+        try:
+            await message.bot.delete_message(message.chat.id, old)
+        except TelegramBadRequest:
+            pass
     try:
-        await message.answer(answer, parse_mode=None, reply_markup=kodik_kb())
+        m = await message.answer(answer, parse_mode=None, reply_markup=kodik_kb(uid))
     except TelegramBadRequest:
-        await message.answer("Не получилось отправить ответ, спроси ещё раз", reply_markup=kodik_kb())
+        m = await message.answer(tx(uid, "fail"), reply_markup=kodik_kb(uid))
+    _last[message.chat.id] = m.message_id
 
 
 async def main():
@@ -162,7 +250,7 @@ async def main():
     session = AiohttpSession(proxy=proxy) if proxy else None
     bot = Bot(BOT_TOKEN, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     await bot.set_my_commands([
-        BotCommand(command="start", description="Начать"),
+        BotCommand(command="start", description="Меню / Мәзір"),
         BotCommand(command="kodik", description="Спросить Кодика"),
         BotCommand(command="help", description="Помощь"),
     ])

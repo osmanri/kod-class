@@ -4,6 +4,8 @@
   const tg = window.Telegram && window.Telegram.WebApp;
   let stored = null; try { stored = localStorage.getItem("kk_lang"); } catch (e) {}
   const guess = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code === "kk" ? "kk" : "ru";
+  const q = new URLSearchParams(location.search).get("lang");   // бот передаёт язык ссылкой ?lang=kk
+  if (q === "kk" || q === "ru") { stored = q; try { localStorage.setItem("kk_lang", q); } catch (e) {} }
   const LANG = stored === "kk" || stored === "ru" ? stored : guess;
   window.LANG = LANG;
   document.documentElement.lang = LANG;
