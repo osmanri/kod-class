@@ -661,3 +661,39 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .skew .num .aico{margin:0;flex:none;position:static;vertical-align:baseline}
 
 .kmsg p code{font:13px var(--mono,monospace);padding:1px 6px;border-radius:6px;background:rgba(127,127,127,.16)}
+
+/* ── фото решения в Кодике ── */
+.kmsg p{white-space:pre-line}
+.kodik-cam{flex:none;width:48px;display:grid;place-items:center;border-radius:14px;border:1px solid var(--line-2);background:var(--panel);color:var(--text);cursor:pointer}
+.kodik-cam:active{transform:scale(.94)}
+.kmsg-img{display:block;max-width:100%;max-height:220px;border-radius:12px;margin-bottom:8px;object-fit:cover}
+
+/* ── «Ещё одно задание» от ИИ ── */
+.sim-btn{margin-top:12px;display:flex;align-items:center;justify-content:center;gap:8px}
+.sim{margin-top:14px;border:1.5px dashed color-mix(in srgb,var(--c) 60%,transparent)}
+.sim-head{font-weight:800}.sim-head small{font-weight:600;font-size:12px}
+.sim-q{font-size:18px;margin:10px 0 12px}
+.sim .options{display:grid;gap:8px}
+.sim .feedback{margin-top:12px}
+
+/* ── «Собери код» (Python из блоков) ── */
+.pz-entry{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;text-align:left;color:var(--text);font:inherit;cursor:pointer;border:1.5px solid color-mix(in srgb,var(--c) 45%,var(--line))}
+.pz-entry .aico{color:var(--c);flex:none}.pz-entry .pz-go{font-size:28px;color:var(--muted);line-height:1}
+.pz-entry:active{transform:scale(.98)}
+.pz-label{font-weight:800;font-size:14px;margin:16px 2px 8px}.pz-label small{font-weight:600}
+.pz-out{margin:0;padding:12px 14px;border-radius:12px;background:#0d0d0c;color:#a5c98a;font:14px/1.5 var(--mono,monospace);white-space:pre-wrap}
+.pz-prog{padding-bottom:6px}
+.pz-row{display:flex;align-items:stretch;gap:6px;padding:3px 10px 3px 4px}
+.pz-n{flex:none;width:20px;text-align:right;color:#6d6a63;font:12px/36px var(--mono,monospace)}
+.pz-slot{flex:1;min-height:36px;border:1.5px dashed rgba(255,255,255,.14);border-radius:10px}
+.pz-block{display:flex;align-items:center;min-height:36px;width:100%;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:#24231f;color:#e9e6dd;text-align:left;cursor:pointer;font:13.5px/1.4 var(--mono,monospace);box-shadow:0 2px 0 rgba(0,0,0,.35);animation:pzin .25s var(--spring)}
+.pz-row .pz-block{flex:1;width:auto}
+.pz-block code{font:inherit;white-space:pre-wrap;word-break:break-word}
+.pz-ind{display:flex;flex:none;margin-right:6px}.pz-ind i{width:16px;height:18px;border-left:2px solid rgba(255,255,255,.18);margin-left:2px}
+.pz-block:active{transform:translateY(2px);box-shadow:none}
+.pz-block.bad{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 18%,#24231f)}
+.pz-block.ok{border-color:color-mix(in srgb,var(--ok) 60%,transparent)}
+.pz-pool{display:grid;gap:8px}
+.pz-actions{display:flex;gap:8px;margin-top:16px}.pz-actions .btn{flex:1;padding-left:8px;padding-right:8px}
+@keyframes pzin{from{transform:scale(.94);opacity:.4}}
+.code-window pre,.pz-block,.pz-out,.kmsg pre,.kmsg code{font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}

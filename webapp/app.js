@@ -87,6 +87,16 @@ const api = {
       return acc.trim() || "Давай попробуем иначе — переформулируй вопрос 🙂";
     } catch (e) { return "📡 Нет связи с Кодиком. Попробуй чуть позже."; }
   },
+  async similar(lid, qi) {
+    if (!(tg && tg.initData)) return { error: "🤖 Задания от ИИ работают в приложении внутри Telegram." };
+    try {
+      const r = await fetch(API_BASE + "/api/ask", { method: "POST", headers: { "X-Init-Data": tg.initData, "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "similar", lid, qi, lang: LANG, grade: S && S.user ? S.user.grade : null }) });
+      if (!r.ok) return { error: "📡 Нет связи. Попробуй позже." };
+      const d = await r.json();
+      return d.task || d.error ? d : { error: "📡 Нет связи. Попробуй позже." };
+    } catch (e) { return { error: "📡 Нет связи. Попробуй позже." }; }
+  },
   async ask(p) {
     // из Telegram всегда идём на /api/ask: это либо сервер бота, либо функция на Vercel (api/ask.js)
     if (!(tg && tg.initData)) return { answer: "🤖 Кодик живёт в приложении внутри Telegram. Открой Mini App из бота — и я помогу подсказкой!" };
@@ -601,6 +611,7 @@ function renderChat() {
   CHAT.hist.forEach(m => {
     const d = document.createElement("div"); d.className = "kmsg " + (m.role === "user" ? "me" : "bot");
     fillMsg(d, m.text);
+    if (m.img) { const im = new Image(); im.src = m.img; im.className = "kmsg-img"; im.alt = ""; d.prepend(im); }
     box.append(d);
   });
   box.scrollTop = box.scrollHeight;
@@ -614,33 +625,60 @@ function fillMsg(d, text) {
       d.append(p); }
   });
 }
-async function sendChat(text) {
-  if (!text.trim()) return;
-  const history = CHAT.hist.slice(-8);
-  CHAT.hist.push({ role: "user", text }); renderChat();
+// фото решения: уменьшаем на телефоне до ~1280 px и JPEG, чтобы запрос был лёгким (≈150–300 КБ)
+function shrinkPhoto(file, max = 1280) {
+  return new Promise((ok, bad) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.82));
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); bad(new Error("img")); };
+    im.src = url;
+  });
+}
+let CHAT_BUSY = false;
+async function sendChat(text, img = null) {
+  if (CHAT_BUSY || (!text.trim() && !img)) return;
+  CHAT_BUSY = true;
+  if (img && !text.trim()) text = tr("Проверь моё решение на фото");
+  const history = CHAT.hist.slice(-8).map(m => ({ role: m.role, text: m.img ? "[фото] " + m.text : m.text }));
+  CHAT.hist.push({ role: "user", text, img }); renderChat();
   const box = document.querySelector(".kodik-msgs");
   const typing = document.createElement("div"); typing.className = "kmsg bot typing"; typing.innerHTML = "<i></i><i></i><i></i>"; box.append(typing); box.scrollTop = box.scrollHeight;
   let live = null;   // пузырь, в который по мере прихода дописывается ответ
-  const answer = await api.askStream({ text, lid: CHAT.lid, qi: CHAT.qi === "" ? null : +CHAT.qi, history }, acc => {
+  const p = { text, lid: CHAT.lid, qi: CHAT.qi === "" ? null : +CHAT.qi, history };
+  if (img) p.image = { mime: "image/jpeg", data: img.split(",")[1] };
+  const answer = await api.askStream(p, acc => {
     if (!live) { typing.remove(); live = document.createElement("div"); live.className = "kmsg bot"; box.append(live); }
     fillMsg(live, acc); box.scrollTop = box.scrollHeight;
   });
   CHAT.hist.push({ role: "model", text: answer }); renderChat();
+  CHAT_BUSY = false;
 }
 function openKodik(lid, qi) {
   if (CHAT.lid !== lid || CHAT.qi !== qi) CHAT = { lid, qi, hist: [] };
-  if (!CHAT.hist.length) CHAT.hist.push({ role: "model", text: "Привет! Я Кодик 🤖 Спроси что-нибудь по уроке — помогу подсказкой, но готовый ответ не скажу: ты справишься сам 💪" });
+  if (!CHAT.hist.length) CHAT.hist.push({ role: "model", text: tr("Привет! Я Кодик 🤖 Спроси что-нибудь по уроке — помогу подсказкой, но готовый ответ не скажу: ты справишься сам 💪") + "\n\n" + tr("📷 Реши в тетради и пришли фото — я найду, где ошибка, и подскажу.") });
   const wrap = document.createElement("div"); wrap.className = "kodik-wrap";
   wrap.innerHTML = `<div class="sheet-backdrop show" data-close></div><div class="kodik-sheet">
     <div class="kodik-head">${KODIK}<div class="grow"><b>Кодик</b><small class="muted">помощник по уроку «${esc(LESSON[lid].title)}»</small></div><button class="back-btn" data-close aria-label="Закрыть">✕</button></div>
     <div class="kodik-msgs"></div>
-    <form class="kodik-form"><input maxlength="300" placeholder="Задай вопрос…" autocomplete="off"><button class="btn" type="submit">➤</button></form></div>`;
+    <form class="kodik-form"><label class="kodik-cam" aria-label="Фото решения" title="Фото решения">${ico("camera", 24)}<input type="file" accept="image/*" hidden></label><input class="kodik-text" maxlength="300" placeholder="Задай вопрос…" autocomplete="off"><button class="btn" type="submit">➤</button></form></div>`;
   document.body.append(wrap);
   wrap.addEventListener("click", e => { if (e.target.closest("[data-close]")) wrap.remove(); });
+  const ti = wrap.querySelector(".kodik-text");
   wrap.querySelector("form").addEventListener("submit", e => {
-    e.preventDefault(); const i = e.target.querySelector("input"); const v = i.value; i.value = ""; sendChat(v);
+    e.preventDefault(); const v = ti.value; ti.value = ""; sendChat(v);
   });
-  renderChat(); setTimeout(() => wrap.querySelector("input").focus(), 250);
+  wrap.querySelector("input[type=file]").addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { const img = await shrinkPhoto(f); const v = ti.value; ti.value = ""; haptic(); sendChat(v, img); }
+    catch (err) { toast("Не получилось открыть фото 🙈"); }
+  });
+  renderChat(); setTimeout(() => ti.focus(), 250);
 }
 
 const brandbar = () => `<div class="brandbar"><span class="brand"><svg class="brand-logo" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="116" fill="#d97757"/>  <g transform="translate(0 20)" fill="none" stroke="#f5f4ee" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">    <!-- открытая книга -->    <path d="M256 188 C216 160 164 156 112 170 V344 C164 330 216 334 256 362 C296 334 348 330 400 344 V170 C348 156 296 160 256 188 Z"/>    <path d="M256 188 V362"/>    <!-- код-скобки на страницах -->    <path d="M206 232 L172 262 L206 292"/>    <path d="M306 232 L340 262 L306 292"/>  </g>  <!-- искра знания над книгой -->  <circle cx="256" cy="132" r="18" fill="#161514"/></svg><span class="brand-name">InfoBilim</span></span>
@@ -782,6 +820,7 @@ SCREENS.lesson = ({ id, step = 0 }) => {
   }
   return head + `${codeWindow(l.code, id, true)}
     <div class="tip reveal"><div>💡 ${esc(l.tip)}</div></div>
+    ${pzOf(id) ? `<button class="panel pz-entry" data-act="openPz" data-id="${id}">${ico("puzzle", 30)}<div class="grow"><b>Собери код из блоков</b><br><small class="muted">Без печати: расставь строки по порядку</small></div>${pzDone().includes(id) ? ico("check", 26) : `<span class="pz-go">›</span>`}</button>` : ""}
     <div class="panel" style="margin-top:12px"><div class="row"><span style="font-size:26px">🧠</span>
       <div class="grow"><b>Дальше — ${l.quiz.length} задания</b><br><small class="muted">Ответ с первой попытки — ⭐. Ошибёшься — дам подсказку.</small></div></div></div>
     <div class="sticky-bottom"><button class="btn shine" data-act="startQuiz" data-id="${id}">К практике</button></div>`;
@@ -824,7 +863,82 @@ SCREENS.quiz = () => {
     <div class="q-title">${esc(q.q)}</div>
     ${q.code ? `<div style="margin-bottom:14px">${codeWindow(q.code, lid)}</div>` : ""}
     ${Q.revealed ? "" : kodikFab(lid, qi)}
-    ${body}${fb}${bottom}`;
+    ${body}${fb}${simCard()}${bottom}`;
+};
+
+/* «Ещё одно задание»: после ошибки ИИ придумывает похожую задачу. Это тренировка — на звёзды и прогресс не влияет. */
+function simCard() {
+  if (!Q.revealed || !Q.missed) return "";
+  const m = Q.sim;
+  if (!m) return `<button class="btn ghost sim-btn" data-act="simTask">${ico("sparkles", 22)} Ещё одно такое задание</button>`;
+  if (m.loading) return `<div class="panel sim"><div class="sim-head">🎯 Придумываю похожее задание…</div><div class="skeleton" style="height:18px;margin:10px 0"></div><div class="skeleton" style="height:46px;margin-top:8px"></div><div class="skeleton" style="height:46px;margin-top:8px"></div></div>`;
+  if (m.error) return `<div class="panel sim"><div class="sim-head">${esc(m.error)}</div><button class="btn ghost" style="margin-top:10px" data-act="simTask">Попробовать ещё раз</button></div>`;
+  const t = m.task, done = m.pick != null;
+  const opts = t.options.map((o, i) => {
+    const cls = done && i === t.answer ? "right" : done && i === m.pick ? "wrong" : "";
+    return `<button class="option ${cls}" data-act="simPick" data-i="${i}" ${done ? "disabled" : ""}>
+      <span class="letter">${cls === "right" ? ico("check-mark", 18) : cls === "wrong" ? ico("cross-mark", 18) : "ABCD"[i]}</span><span>${esc(o)}</span></button>`;
+  }).join("");
+  const res = !done ? "" : m.pick === t.answer
+    ? `<div class="feedback ok"><div class="fb-head">${ico("check", 34)}Теперь получилось! 💪</div>${esc(t.explain)}</div>`
+    : `<div class="feedback no"><div class="fb-head">✕ Пока не то</div>Правильный ответ: <b>${esc(t.options[t.answer])}</b><br><span class="muted">${esc(t.explain)}</span></div>`;
+  return `<div class="panel sim"><div class="sim-head">🎯 Тренировка <small class="muted">· не влияет на звёзды · придумал ИИ, может ошибаться</small></div>
+    <div class="q-title sim-q">${esc(t.q)}</div>
+    ${t.code ? `<div style="margin-bottom:12px">${codeWindow(t.code, Q.items[Q.pos][0])}</div>` : ""}
+    <div class="options">${opts}</div>${res}
+    ${done ? `<button class="btn ghost" style="margin-top:12px" data-act="simTask">${ico("sparkles", 22)} Ещё одно</button>` : ""}</div>`;
+}
+function rerenderSim() {
+  render(false);
+  document.querySelector(".page").style.animation = "none";
+  document.querySelectorAll(".stagger > *, .seg i").forEach(e => { e.style.animation = "none"; e.style.opacity = 1; });
+  const c = document.querySelector(".sim .feedback") || document.querySelector(".sim");
+  if (c) c.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+/* ─────────────── «Собери код»: Python из готовых строк (печатать на телефоне не нужно) ─────────────── */
+const PZ_DATA = window.PARSONS || {};
+const pzOf = id => PZ_DATA[id] && (PZ_DATA[id][LANG] || PZ_DATA[id].ru);
+const pzDone = () => { try { return JSON.parse(store.get("kk_pz") || "[]"); } catch (e) { return []; } };
+let PZ = null;
+function pzStart(id) {
+  const p = pzOf(id), all = [...p.lines, ...p.extra].map((_, i) => i);
+  let pool; do { pool = [...all].sort(() => Math.random() - .5); } while (pool.length > 2 && pool.every((v, i) => v === i));
+  PZ = { id, p, placed: [], pool, checks: 0, bad: -1, done: false };
+}
+const pzLine = (i, extra = "") => {
+  const s = PZ.p.lines.concat(PZ.p.extra)[i], ind = (s.length - s.trimStart().length) / 4;
+  return `<button class="pz-block ${extra}" data-act="pzTap" data-b="${i}" style="--ind:${ind}">${ind ? `<span class="pz-ind">${"<i></i>".repeat(ind)}</span>` : ""}<code>${highlight(s.trimStart(), PZ.id)}</code></button>`;
+};
+function pzPrefix() {   // сколько первых строк уже стоят верно (по лучшему из допустимых порядков)
+  let best = 0, seq = PZ.p.accept[0];
+  for (const a of PZ.p.accept) { let k = 0; while (k < PZ.placed.length && PZ.placed[k] === a[k]) k++; if (k > best) { best = k; seq = a; } }
+  return { best, seq };
+}
+function pzBoard() {
+  const p = PZ.p, need = p.lines.length;
+  const prog = PZ.placed.map((b, k) => `<div class="pz-row"><span class="pz-n">${k + 1}</span>${pzLine(b, PZ.done ? "ok" : PZ.bad >= 0 && k >= PZ.bad ? "bad" : "")}</div>`).join("")
+    + Array.from({ length: Math.max(0, need - PZ.placed.length) }, (_, k) => `<div class="pz-row"><span class="pz-n">${PZ.placed.length + k + 1}</span><div class="pz-slot"></div></div>`).join("");
+  const pool = PZ.pool.filter(b => !PZ.placed.includes(b));
+  const res = PZ.done
+    ? `<div class="feedback ok"><div class="fb-head">${ico("check", 34)}Программа собрана!</div>Python выполнит её и выведет именно это 👆</div>
+       <div class="sticky-bottom"><button class="btn shine" data-act="pzNext">${LESSON[PZ.id].quiz.length ? "К практике" : "Готово"}</button></div>`
+    : `${PZ.bad >= 0 ? `<div class="feedback hint"><div class="fb-head">💡 Почти!</div><span>${PZ.bad === 0 ? "Подумай, с какой строки программа должна начаться." : `Первые ${PZ.bad} стр. верно, а с выделенной что-то не так.`}</span>${p.extra.length ? " <span>Одна строка здесь лишняя — она с ошибкой.</span>" : ""}</div>` : ""}
+       <div class="pz-actions"><button class="btn ghost" data-act="pzReset">Сбросить</button>
+       ${PZ.checks >= 2 ? `<button class="btn ghost" data-act="pzHint">Подсказка</button>` : ""}
+       <button class="btn" data-act="pzCheck" ${PZ.placed.length === need ? "" : "disabled"}>Проверить</button></div>`;
+  return `<div class="pz-label">Твоя программа <small class="muted">· нажми на строку, чтобы убрать</small></div>
+    <div class="code-window pz-prog"><div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>main.py</span></div>${prog}</div>
+    ${PZ.done ? "" : `<div class="pz-label">Строки кода <small class="muted">· <span>нажимай по порядку</span>${p.extra.length ? " · <span>одна лишняя</span>" : ""}</small></div><div class="pz-pool">${pool.map(b => pzLine(b)).join("") || `<small class="muted">Все строки на месте — нажми «Проверить»</small>`}</div>`}
+    ${res}`;
+}
+function pzRedraw() { const b = document.querySelector(".pz-board"); if (b) b.innerHTML = pzBoard(); }
+SCREENS.parsons = ({ id }) => {
+  const l = LESSON[id], t = LTRACK[id]; setAccent(t.color);
+  if (!PZ || PZ.id !== id) pzStart(id);
+  return `${topbar("Собери код", `🧩 ${esc(l.title)}`)}
+    <div class="panel pz-goal"><div class="pz-label" style="margin-top:0">Программа должна вывести:</div><pre class="pz-out">${esc(PZ.p.output)}</pre></div>
+    <div class="pz-board">${pzBoard()}</div>`;
 };
 
 function answer(correct, pick = null, skipped = false) {
@@ -836,7 +950,7 @@ function answer(correct, pick = null, skipped = false) {
     Q.feedback = { kind: "hint", html: `<div class="fb-head">💡 Почти! Попробуй ещё раз</div>${esc(q.hint || "Перечитай теорию урока — ответ там 😉")}` };
     return rerenderQuiz(true);
   }
-  Q.revealed = true; Q.lastPick = pick;
+  Q.revealed = true; Q.lastPick = pick; Q.missed = !correct;
   const firstTry = correct && Q.tries === 0;
   if (firstTry) Q.correct++;
   (correct ? Q.right : Q.wrong).push([lid, qi]);
@@ -1021,8 +1135,45 @@ const ACTIONS = {
     answer(q.answers.map(norm).includes(norm(inp.value)), null);
   },
   skip: () => answer(false, null, true),
+  openPz(el) { haptic(); PZ = null; go("parsons", { id: el.dataset.id }); },
+  pzTap(el) {
+    if (!PZ || PZ.done) return;
+    const b = +el.dataset.b, k = PZ.placed.indexOf(b);
+    if (k >= 0) PZ.placed.splice(k, 1); else PZ.placed.push(b);
+    PZ.bad = -1; tg && tg.HapticFeedback && tg.HapticFeedback.selectionChanged(); pzRedraw();
+  },
+  pzReset() { PZ.placed = []; PZ.bad = -1; haptic(); pzRedraw(); },
+  pzCheck() {
+    if (!PZ || PZ.placed.length !== PZ.p.lines.length) return;
+    PZ.checks++;
+    const { best } = pzPrefix();
+    if (best === PZ.placed.length) {
+      PZ.done = true; haptic("ok"); confetti(70);
+      const d = pzDone(); if (!d.includes(PZ.id)) { d.push(PZ.id); store.set("kk_pz", JSON.stringify(d)); }
+    } else { PZ.bad = best; haptic("error"); }
+    pzRedraw();
+    const f = document.querySelector(".pz-board .feedback"); if (f) f.scrollIntoView({ behavior: "smooth", block: "center" });
+  },
+  pzHint() {   // ставит следующую верную строку (лишнее после верного начала убирается)
+    const { best, seq } = pzPrefix();
+    PZ.placed = PZ.placed.slice(0, best); if (best < seq.length) PZ.placed.push(seq[best]);
+    PZ.bad = -1; haptic(); pzRedraw();
+  },
+  pzNext() { const id = PZ.id; PZ = null; if (LESSON[id].quiz.length) startSession("lesson", LESSON[id].quiz.map((_, i) => [id, i]), id); else back(); },
+  async simTask() {
+    if (!Q || (Q.sim && Q.sim.loading)) return;
+    haptic(); const pos = Q.pos, [lid, qi] = Q.items[pos];
+    Q.sim = { loading: true }; rerenderSim();
+    const d = await api.similar(lid, qi);
+    if (!Q || Q.pos !== pos) return;
+    Q.sim = d.task ? { task: d.task, pick: null } : { error: d.error }; rerenderSim();
+  },
+  simPick(el) {
+    const m = Q && Q.sim; if (!m || !m.task || m.pick != null) return;
+    m.pick = +el.dataset.i; haptic(m.pick === m.task.answer ? "ok" : "error"); rerenderSim();
+  },
   next() {
-    Q.pos++; Q.tries = 0; Q.excluded = []; Q.revealed = false; Q.feedback = null; Q.lastPick = null;
+    Q.pos++; Q.tries = 0; Q.excluded = []; Q.revealed = false; Q.feedback = null; Q.lastPick = null; Q.missed = false; Q.sim = null;
     if (Q.pos >= Q.items.length) return finishQuiz();
     go("quiz", {}, true);
   },

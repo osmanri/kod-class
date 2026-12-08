@@ -14,6 +14,7 @@ const RPM_LIMIT = +process.env.AI_RPM_LIMIT || 22;     // лимит модел�
 const HEDGE_MS = +process.env.GEMINI_HEDGE_MS || 5000;
 const DAILY_LIMIT = +process.env.AI_DAILY_LIMIT || 15;     // вопросов на ученика в сутки
 const DAILY_BUDGET = +process.env.AI_DAILY_BUDGET || 400;  // всего в сутки на всю школу
+const SIM_LIMIT = +process.env.AI_SIMILAR_LIMIT || 12;     // «ещё одно задание» на ученика в сутки (отдельно от вопросов)
 const url = (m, stream) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`;
 
 const CONTENT = DATA, SYSTEM = DATA.system;
@@ -34,12 +35,13 @@ function checkInitData(initData) {
 
 /* Лимиты: в памяти тёплого экземпляра (на Vercel это «по возможности»; жёсткий потолок — бесплатный лимит Google) */
 const calls = new Map(), perDay = new Map(), total = new Map();
-function limited(uid) {
+function limited(uid, kind = "") {
   const now = Date.now(), day = new Date().toISOString().slice(0, 10);
   const q = (calls.get(uid) || []).filter(t => now - t < 60000);
   if (q.length >= 6) return "⏳ Кодик не успевает! Подожди минутку и спроси ещё раз.";
-  const key = uid + ":" + day;
-  if ((perDay.get(key) || 0) >= DAILY_LIMIT) return `🌙 Ты уже задал Кодику ${DAILY_LIMIT} вопросов — на сегодня хватит. Приходи завтра!`;
+  const key = uid + ":" + kind + day;
+  const cap = kind === "sim" ? SIM_LIMIT : DAILY_LIMIT;
+  if ((perDay.get(key) || 0) >= cap) return kind === "sim" ? `🌙 На сегодня ты решил ${cap} дополнительных заданий — отличная тренировка! Приходи завтра.` : `🌙 Ты уже задал Кодику ${cap} вопросов — на сегодня хватит. Приходи завтра!`;
   if ((total.get(day) || 0) >= DAILY_BUDGET) return "🌙 Кодик сегодня очень устал — вопросов от всего класса слишком много. Попробуй завтра!";
   const rpm = (global.__rpm = (global.__rpm || []).filter(t => now - t < 60000));
   if (rpm.length >= RPM_LIMIT) return "⏳ Сейчас у Кодика очередь из вопросов. Подожди минутку и спроси ещё раз.";
@@ -48,8 +50,8 @@ function limited(uid) {
   perDay.set(key, (perDay.get(key) || 0) + 1); total.set(day, (total.get(day) || 0) + 1);
   return null;
 }
-function refund(uid) {
-  const day = new Date().toISOString().slice(0, 10), key = uid + ":" + day;
+function refund(uid, kind = "") {
+  const day = new Date().toISOString().slice(0, 10), key = uid + ":" + kind + day;
   if (perDay.get(key) > 0) { perDay.set(key, perDay.get(key) - 1); total.set(day, Math.max(0, (total.get(day) || 1) - 1)); }
 }
 
@@ -57,9 +59,42 @@ const strip = s => String(s || "").replace(/<[^>]+>/g, "");
 
 const KK_RULE = "\n\nЯЗЫК ОТВЕТА: ученик учится на казахском. Отвечай ТОЛЬКО на казахском языке (кириллица), используй школьную терминологию: айнымалы, цикл, алгоритм, ақпарат, деректер, бағдарлама. Никогда не пиши казахские слова латиницей (не «Salem», «ekranga», а «Сәлем», «экранға»); латиница допустима только внутри кода. Правило про русский язык выше заменяется этим.";
 
+const PHOTO_RULE = "\n\nФОТО: ученик прислал фото своего решения (тетрадь, доска или экран). Внимательно прочитай, что написано. " +
+  "Если на фото нет решения по информатике или его не разобрать — мягко скажи об этом и попроси сфотографировать ближе и при хорошем свете. " +
+  "Если решение верное — похвали и одним предложением скажи, почему оно верное. " +
+  "Если есть ошибки — назови, В КАКОМ МЕСТЕ ошибка (строка, шаг, число) и ПОЧЕМУ это неверно, и дай подсказку, как исправить. " +
+  "Готовое правильное решение и итоговый ответ НЕ пиши — ученик исправит сам. До 6 предложений. Не описывай фото целиком и не упоминай людей на фото.";
+
+function findLesson(lid) {
+  for (const t of CONTENT.tracks) for (const l of t.lessons) if (l.id === lid) return { lesson: l, track: t };
+  return {};
+}
+
+/* «Ещё одно задание»: похожая задача на тот же навык после ошибки. Ответ отдаём клиенту — это тренировка без оценки. */
+const SIM_SCHEMA = { type: "OBJECT", properties: {
+  q: { type: "STRING" }, code: { type: "STRING" }, options: { type: "ARRAY", items: { type: "STRING" } },
+  answer: { type: "INTEGER" }, explain: { type: "STRING" } }, required: ["q", "options", "answer", "explain"] };
+function similarPrompt(grade, lesson, q, lang) {
+  const orig = q.input ? `Вопрос: ${q.q}${q.code ? "\nКод:\n" + q.code : ""}\nОтвет: ${(q.answers || [])[0]}`
+    : `Вопрос: ${q.q}${q.code ? "\nКод:\n" + q.code : ""}\nВарианты: ${q.options.join(" | ")}\nВерный: ${q.options[q.answer]}`;
+  return `Ты составляешь тренировочные задания по информатике для ученика ${grade} класса (Казахстан).
+Тема урока: ${lesson.title}. Кратко теория: ${strip(lesson.theory).slice(0, 900)}
+
+Ученик ошибся в этом задании:
+${orig}
+
+Составь ОДНО НОВОЕ задание на тот же навык, той же сложности, но с другими числами, словами или кодом (не копируй исходное).
+Требования:
+- 4 варианта ответа, ровно один верный; неверные — правдоподобные (типичные ошибки учеников).
+- Если в задании есть код, положи его в поле code (Python, если тема про Python), а в q — только вопрос. Код должен быть коротким (до 8 строк) и рабочим.
+- Обязательно сам проверь ответ: мысленно выполни код или посчитай, верный вариант должен быть действительно верным.
+- answer — номер верного варианта (0–3).
+- explain — 1–2 предложения, почему ответ верный.
+- Язык: ${lang === "kk" ? "казахский (кириллица; код и его вывод — как есть)" : "русский"}. Без приветствий и эмодзи.`;
+}
+
 function buildSystem(grade, lid, qi) {
-  let lesson = null, track = null;
-  for (const t of CONTENT.tracks) for (const l of t.lessons) if (l.id === lid) { lesson = l; track = t; }
+  const { lesson, track } = findLesson(lid);
   let out = SYSTEM;
   const rep = (k, v) => { out = out.split("{" + k + "}").join(v); };
   rep("grade", grade || "?");
@@ -112,6 +147,44 @@ function race(models, mk, stream) {
   });
 }
 
+const MODELS = () => { const m = [...new Set([MODEL, FALLBACK, ...EXTRA].filter(Boolean))]; return m.length === 1 ? [m[0], m[0]] : m; };
+
+async function similar(req, res, user, b) {
+  const lid = typeof b.lid === "string" ? b.lid : "";
+  const qi = Number.parseInt(b.qi, 10);
+  const { lesson } = findLesson(lid);
+  const q = lesson && lesson.quiz[qi];
+  if (!q) return res.status(400).json({ error: "task" });
+  if (!process.env.GEMINI_API_KEY) return res.json({ error: "🤖 ИИ ещё не подключён — скажи учителю." });
+  const msg = limited(user.id, "sim");
+  if (msg) return res.json({ error: msg });
+  const grade = Math.min(11, Math.max(1, Number.parseInt(b.grade, 10) || 0)) || "?";
+  const lang = b.lang === "kk" ? "kk" : "ru";
+  const base = {
+    contents: [{ role: "user", parts: [{ text: similarPrompt(grade, lesson, q, lang) }] }], safetySettings: SAFETY,
+    generationConfig: { temperature: 0.8, maxOutputTokens: 700, responseMimeType: "application/json", responseSchema: SIM_SCHEMA },
+  };
+  try {
+    const { r, last } = await race(MODELS(), () => base, false);
+    if (!r) { refund(user.id, "sim"); return res.json({ error: last === 429 ? "🌙 ИИ сейчас перегружен. Попробуй чуть позже!" : "😵 Не получилось придумать задание. Попробуй ещё раз." }); }
+    const d = await r.json().catch(() => ({}));
+    const raw = (d?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+    let t; try { t = JSON.parse(raw); } catch { t = null; }
+    const ok = t && typeof t.q === "string" && t.q.trim() && Array.isArray(t.options) && t.options.length >= 3 && t.options.length <= 4
+      && t.options.every(o => typeof o === "string" && o.trim()) && new Set(t.options.map(o => o.trim())).size === t.options.length
+      && Number.isInteger(t.answer) && t.answer >= 0 && t.answer < t.options.length;
+    if (!ok) { refund(user.id, "sim"); return res.json({ error: "😵 Не получилось придумать задание. Попробуй ещё раз." }); }
+    // перемешиваем варианты, чтобы верный не стоял всегда на одном месте
+    const order = t.options.map((_, i) => i).sort(() => Math.random() - 0.5);
+    const task = { q: t.q.trim().slice(0, 400), code: typeof t.code === "string" ? t.code.replace(/\s+$/, "").slice(0, 600) : "",
+      options: order.map(i => t.options[i].trim().slice(0, 160)), answer: order.indexOf(t.answer), explain: String(t.explain || "").trim().slice(0, 400) };
+    return res.json({ task });
+  } catch (e) {
+    refund(user.id, "sim"); console.error("similar failed", e);
+    return res.json({ error: "📡 Нет связи. Попробуй позже." });
+  }
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   // проверка настройки: открыть в браузере https://ваш-сайт/api/ask — покажет, заданы ли переменные (сами значения не раскрываются)
@@ -125,9 +198,13 @@ module.exports = async (req, res) => {
   // stream: ответ приходит текстом по кусочкам (ученик видит начало за ~1 с); иначе обычный JSON {answer}
   const reply = a => { if (res.headersSent) { res.end(); return; } if (stream) { res.setHeader("Content-Type", "text/plain; charset=utf-8"); res.end(a); } else res.json({ answer: a }); };
   if (!process.env.GEMINI_API_KEY) return reply("🤖 Кодик скоро проснётся! Учитель ещё не подключил ИИ-помощника. Пока загляни в теорию урока и видео — там всё есть 😉");
+  if (b0.mode === "similar") return similar(req, res, user, b0);
   try {
     const b = b0;
-    const text = String(b.text || "").trim().slice(0, 600);
+    // фото решения: только JPEG/PNG/WebP в base64 и не больше ~2 МБ
+    const img = b.image && /^image\/(jpeg|png|webp)$/.test(b.image.mime) && typeof b.image.data === "string"
+      && b.image.data.length < 2800000 && /^[A-Za-z0-9+/=]+$/.test(b.image.data.slice(0, 200)) ? b.image : null;
+    const text = String(b.text || "").trim().slice(0, 600) || (img ? "Проверь моё решение на фото" : "");
     if (!text) return reply("Напиши свой вопрос 🙂");
     const msg = limited(user.id);
     if (msg) return reply(msg);
@@ -136,17 +213,16 @@ module.exports = async (req, res) => {
     const grade = Math.min(11, Math.max(1, Number.parseInt(b.grade, 10) || 0)) || "?";
     const contents = (Array.isArray(b.history) ? b.history : []).slice(-6)
       .map(h => ({ role: h.role === "model" ? "model" : "user", parts: [{ text: String(h.text || "").slice(0, 500) }] }));
-    contents.push({ role: "user", parts: [{ text }] });
+    contents.push({ role: "user", parts: img ? [{ inline_data: { mime_type: img.mime, data: img.data } }, { text }] : [{ text }] });
     const base = {
-      systemInstruction: { parts: [{ text: buildSystem(grade, lid, qi) + (b.lang === "kk" ? KK_RULE : "") }] },
+      systemInstruction: { parts: [{ text: buildSystem(grade, lid, qi) + (img ? PHOTO_RULE : "") + (b.lang === "kk" ? KK_RULE : "") }] },
       contents, safetySettings: SAFETY,
-      generationConfig: { temperature: 0.6, maxOutputTokens: 400 },
+      generationConfig: { temperature: img ? 0.3 : 0.6, maxOutputTokens: img ? 600 : 400 },
     };
     // Модели Google то и дело отвечают 503 или зависают на 10–30 с. Поэтому гоним «наперегонки»:
     // стартуем первую модель, а если она не ответила за HEDGE_MS (или сразу вернула ошибку) — запускаем следующую.
     // Побеждает первая, что вернула 200; остальные запросы отменяются.
-    let models = [...new Set([MODEL, FALLBACK, ...EXTRA].filter(Boolean))];
-    if (models.length === 1) models = [models[0], models[0]];   // одна модель: при 503/зависании пробуем её же ещё раз
+    const models = MODELS();   // одна модель: при 503/зависании пробуем её же ещё раз
     const mk = m => ({ ...base, generationConfig: /lite|gemma/.test(m) ? base.generationConfig : { ...base.generationConfig, thinkingConfig: { thinkingBudget: 0 } } });
     const { r, last } = await race(models, mk, stream);
     if (!r) {
