@@ -2,3 +2,4 @@
 *.db
 __pycache__/
 certificate_preview.png
+data_lang.json
