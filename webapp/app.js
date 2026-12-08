@@ -230,7 +230,7 @@ function setAccent() {
 
 // ─────────────── роутер ───────────────
 const stack = [];
-const NAV = [["home", "house", "Главная"], ["tracks", "folders", "Курсы"], ["progress", "trophy", "Прогресс"]];
+const NAV = [["home", "house", "Главная", "home-1", "brand"], ["tracks", "folders", "Курсы", "class-lesson", "blue"], ["progress", "trophy", "Прогресс"]];
 function go(name, params = {}, replace = false) {
   if (replace) stack.pop();
   stack.push({ name, params });
@@ -264,8 +264,8 @@ function renderNav(name) {
   if (!show) { if (nav) nav.remove(); return; }
   if (!nav) {
     nav = document.createElement("nav"); nav.className = "nav";
-    nav.innerHTML = `<span class="pill-ind"></span>` + NAV.map(([id, ic, label]) =>
-      `<button data-nav="${id}" aria-label="${label}"><span><i class="li" data-i="${ic}"></i></span>${label}</button>`).join("");
+    nav.innerHTML = `<span class="pill-ind"></span>` + NAV.map(([id, ic, label, pi, hue]) =>
+      `<button data-nav="${id}" aria-label="${label}"><span>${picon(pi, 26, hue) || `<i class="li" data-i="${ic}"></i>`}</span>${label}</button>`).join("");
     document.body.appendChild(nav);
   }
   nav.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === idx));
@@ -556,6 +556,15 @@ const cSrc = n => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(COLOR
   st.textContent = Object.entries(window.ICONS || {}).map(([n, v]) =>
     `.li[data-i="${n}"]{--m:url("data:image/svg+xml,${encodeURIComponent(v)}")}`).join("\n");
   document.head.append(st); })();
+/* Цветные «пухлые» иконки (Streamline Plump, CC BY 4.0): у каждой свой цвет, как наклейки */
+const PAL = { orange: ["#ff9f1c", "#c25f00"], gold: ["#ffcf3a", "#c48a00"], blue: ["#5cb8ff", "#1466c7"],
+  purple: ["#c49bff", "#7340d1"], green: ["#7bd34f", "#2f8a12"], brand: ["#f4a585", "#c0502b"] };
+const FLAME = (size = 34) => `<svg class="picon flame" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true"><path fill="#ff8a1f" d="M24 4c1 5 3 7 6 10 1-2 1-4 1-6 6 4 11 10 11 19 0 10-8 17-18 17S6 37 6 27c0-5 2-8 5-11 0 3 1 5 3 6 0-8 4-14 10-18z"/><path fill="#ffb347" d="M24 24c4 3 8 6 8 11 0 4-3 7-8 7s-8-3-8-7c0-5 4-8 8-11z"/></svg>`;
+const picon = (name, size = 34, hue = "brand") => {
+  const b = (window.PLUMP || {})[name]; if (!b) return "";
+  const [l, d] = PAL[hue] || PAL.brand;
+  return `<svg class="picon" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true">${b.replaceAll("#8fbffa", l).replaceAll("#2859c5", d)}</svg>`;
+};
 const ico = (name, size = 40, cls = "") => COLORED[name]
   ? `<img class="aico cim ${cls}" src="${cSrc(name)}" width="${size}" height="${size}" alt="" draggable="false">`
   : `<i class="li aico ${cls}" data-i="${ICON[name] || name}" style="width:${size}px;height:${size}px" aria-hidden="true"></i>`;
@@ -733,7 +742,7 @@ SCREENS.home = () => {
       <p>Сегодня учим: <b style="color:var(--text)" data-cycle='${esc(JSON.stringify(words))}'></b></p>
       <div class="stats stagger">
         ${skew(counter(S.user.stars), "звёзд собрано", `${ico("star", 16)} за ответы`)}
-        ${skew(`${ico("fire", 34)}${counter(S.user.streak)}`, "дней подряд", "серия")}
+        ${skew(`${FLAME(34)}${counter(S.user.streak)}`, "дней подряд", "серия")}
         ${skew(counter(lessonsDone), "уроков пройдено", "✅ всего")}
       </div>
     </div>
@@ -756,19 +765,20 @@ SCREENS.home = () => {
 
   <div class="section"><h3>Разделы</h3></div>
   <div class="grid2 static-grid">
-    ${folder("Ошибки", `${S.mistakes.length ? `<span class="badge-count">${S.mistakes.length}</span>` : ""}<span class="tile-ico">🔁</span>
+    ${folder("Ошибки", `${S.mistakes.length ? `<span class="badge-count">${S.mistakes.length}</span>` : ""}<span class="tile-ico">${picon("synchronize", 36, "orange")}</span>
       <span class="tile-title">Повторение</span><span class="tile-sub">${S.mistakes.length ? "есть что исправить" : "всё чисто ✨"}</span>`, `data-go="review"`, "spot")}
-    ${folder("Значки", `<span class="tile-ico">🎖</span><span class="tile-title">${S.achievements.length} из ${C.achievements.length}</span>
+    ${folder("Значки", `<span class="tile-ico">${picon("star-medal", 36, "gold")}</span><span class="tile-title">${S.achievements.length} из ${C.achievements.length}</span>
       <span class="tile-sub">собирай коллекцию</span>`, `data-go="progress"`, "spot")}
-    ${folder("Справочник", `<span class="tile-ico">📖</span><span class="tile-title">${C.glossary.length} терминов</span>
+    ${folder("Справочник", `<span class="tile-ico">${picon("book-1", 36, "blue")}</span><span class="tile-title">${C.glossary.length} терминов</span>
       <span class="tile-sub">карточки-перевёртыши</span>`, `data-go="glossary"`, "spot")}
-    ${folder("Класс", `<span class="tile-ico">🎒</span><span class="tile-title">${S.user.grade} класс</span>
+    ${folder("Класс", `<span class="tile-ico">${picon("graduation-cap", 36, "purple")}</span><span class="tile-title">${S.user.grade} класс</span>
       <span class="tile-sub">сменить курс</span>`, `data-go="grade"`, "spot")}
   </div>
 
   <div class="section"><h3>Значки</h3><small class="muted">${badges.length} из ${C.achievements.length}</small></div>
   <div class="marquee"><div class="marquee-track">${marquee}${marquee}</div></div>
-  ${ONLINE ? "" : `<p class="muted center" style="font-size:12.5px;margin-top:22px">Прогресс хранится на этом устройстве. Общий прогресс появится, когда приложение подключено к серверу бота.</p>`}`;
+  ${ONLINE ? "" : `<p class="muted center" style="font-size:12.5px;margin-top:22px">Прогресс хранится на этом устройстве. Общий прогресс появится, когда приложение подключено к серверу бота.</p>`}
+  <p class="muted center" style="font-size:11px;margin-top:10px;opacity:.7"><span>Иконки:</span> <a href="https://github.com/webalys-hq/streamline-vectors" target="_blank" rel="noopener" style="color:inherit">Streamline</a> (CC BY 4.0)</p>`;
 };
 
 SCREENS.tracks = () => `
@@ -1069,7 +1079,7 @@ SCREENS.progress = () => {
             <p style="font-size:13px">${nextRank ? `До «${esc(nextRank.name)}» — ${S.user.toNext} ⭐` : "Максимальное звание! 🚀"}</p></div></div>
         <div style="margin-top:14px">${seg(rankPct, "До следующего звания")}</div>
         <div class="stats stagger">
-          ${skew(`${ico("fire", 34)}${counter(S.user.streak)}`, "дней подряд")}
+          ${skew(`${FLAME(34)}${counter(S.user.streak)}`, "дней подряд")}
           ${skew(counter(Object.values(S.results).filter(([b, t]) => b === t).length), "без ошибок")}
           ${skew(counter(S.mistakes.length), "на повторении")}
         </div>

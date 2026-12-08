@@ -697,3 +697,9 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .pz-actions{display:flex;gap:8px;margin-top:16px}.pz-actions .btn{flex:1;padding-left:8px;padding-right:8px}
 @keyframes pzin{from{transform:scale(.94);opacity:.4}}
 .code-window pre,.pz-block,.pz-out,.kmsg pre,.kmsg code{font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+
+/* ── цветные иконки Plump ── */
+.picon{display:block;overflow:visible;filter:drop-shadow(0 2px 0 rgba(0,0,0,.12))}
+.tile-ico .picon{width:38px;height:38px}
+.nav button span .picon{width:26px;height:26px;opacity:.55;filter:grayscale(.6);transition:opacity .25s,filter .25s}
+.nav button.on span .picon{opacity:1;filter:none}
