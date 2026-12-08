@@ -838,6 +838,7 @@ SCREENS.lesson = ({ id, step = 0 }) => {
 
 // ─────────────── движок заданий ───────────────
 let Q = null;
+function fisher(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 function startSession(mode, items, lid) {
   Q = { mode, items, lid, pos: 0, correct: 0, tries: 0, excluded: [], revealed: false, wrong: [], right: [], feedback: null };
@@ -854,13 +855,14 @@ SCREENS.quiz = () => {
     body = `<input class="answer-input" id="ans" inputmode="text" autocomplete="off" placeholder="Твой ответ" ${Q.revealed ? "disabled" : ""}>
       ${Q.revealed ? "" : `<button class="btn" style="margin-top:12px" data-act="checkInput">Проверить</button>`}`;
   } else {
-    body = `<div class="options stagger">${q.options.map((o, i) => {
+    const perm = (Q.perms = Q.perms || {})[Q.pos] = (Q.perms || {})[Q.pos] || fisher(q.options.map((_, i) => i));
+    body = `<div class="options stagger">${perm.map((i, k) => { const o = q.options[i];
       let cls = "";
       if (Q.revealed && i === q.answer) cls = "right";
       else if (Q.revealed && i === Q.lastPick) cls = "wrong";
       else if (Q.excluded.includes(i)) cls = "gone";
       return `<button class="option ${cls}" data-act="pick" data-i="${i}" ${Q.revealed ? "disabled" : ""}>
-        <span class="letter">${cls === "right" ? ico("check-mark", 18) : cls === "wrong" ? ico("cross-mark", 18) : "ABCD"[i]}</span><span>${esc(o)}</span></button>`;
+        <span class="letter">${cls === "right" ? ico("check-mark", 18) : cls === "wrong" ? ico("cross-mark", 18) : "ABCD"[k]}</span><span>${esc(o)}</span></button>`;
     }).join("")}</div>`;
   }
   const fb = Q.feedback ? `<div class="feedback ${Q.feedback.kind}">${Q.feedback.html}</div>` : "";
