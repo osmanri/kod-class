@@ -653,3 +653,4 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .vid-lang{display:flex;gap:4px;width:max-content;margin:0 0 10px auto;padding:3px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line)}
 .vid-lang button{border:0;background:none;color:var(--muted);font:800 12px var(--sans);padding:6px 14px;border-radius:999px;cursor:pointer}
 .vid-lang button.on{background:var(--c);color:var(--on-c,#fff)}
+.res-emoji{font-size:76px;line-height:1.1;margin-bottom:6px}

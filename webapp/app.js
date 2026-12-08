@@ -867,11 +867,11 @@ SCREENS.result = ({ q, gained, ach }) => {
       <h1 style="margin:18px 0 6px;font-size:30px">${rise(S.mistakes.length ? "Хорошая работа!" : "Ошибок не осталось!")}</h1>
       <p class="muted">${S.mistakes.length ? `Осталось на повторение: ${S.mistakes.length}` : "Ты молодец 🧹✨"}</p></div>
       ${S.mistakes.length ? `<button class="btn shine" style="margin-top:12px" data-act="review">Продолжить</button>` : ""}
-      <button class="btn ghost" style="margin-top:10px" data-act="home">На главную</button>`;
+      <button class="btn ghost" style="margin-top:10px" data-act="home">В главное меню</button>`;
   }
   const t = LTRACK[q.lid], i = t.lessons.findIndex(l => l.id === q.lid), next = t.lessons[i + 1];
   return `<div class="center" style="margin-top:26px">
-    ${perfect || ok ? `<div class="res-ico">${ico(perfect ? "trophy" : "party-popper", 84)}</div>` : ""}
+    <div class="res-ico res-emoji">${perfect ? "🏆" : ok ? "🎉" : "💪"}</div>
     ${ring(pct, { size: 160, stroke: 14, label: `${q.correct}/${total}`, sub: "с 1-й попытки", color: ok ? "var(--c)" : "var(--bad)" })}
     <h1 style="margin:18px 0 6px;font-size:30px">${rise(perfect ? "Идеально!" : ok ? "Урок пройден!" : "Почти получилось")}</h1>
     <p class="muted" style="margin:0 0 16px">${ok ? (next ? "🔓 Открыт следующий урок" : "🎓 Курс пройден! Контрольная ждёт в боте") : "Реши с первой попытки хотя бы половину. Повтори теорию — получится 💪"}</p>
@@ -883,7 +883,8 @@ SCREENS.result = ({ q, gained, ach }) => {
       <div class="grid2" style="margin-top:8px">
         <button class="btn ghost" data-act="startQuiz" data-id="${q.lid}">Ещё раз</button>
         <button class="btn ghost" data-act="openTrack" data-id="${t.id}">К курсу</button>
-      </div></div>`;
+      </div>
+      <button class="btn ghost" style="margin-top:8px" data-act="home">В главное меню</button></div>`;
 };
 
 SCREENS.review = () => {
