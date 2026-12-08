@@ -703,3 +703,7 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .tile-ico .picon{width:38px;height:38px}
 .nav button span .picon{width:26px;height:26px;opacity:.55;filter:grayscale(.6);transition:opacity .25s,filter .25s}
 .nav button.on span .picon{opacity:1;filter:none}
+.pem{display:inline-block;width:1.15em;height:1.15em;vertical-align:-.2em;overflow:visible}
+.node .pem{width:1.05em;height:1.05em;vertical-align:middle}
+.track-emoji .pem{width:30px;height:30px}.badge .e .pem{width:1.2em;height:1.2em}
+.big-emoji .pem{width:1.1em;height:1.1em;vertical-align:middle}

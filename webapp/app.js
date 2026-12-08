@@ -535,7 +535,7 @@ async function showAchievements(codes) {
     await new Promise(resolve => {
       const bd = document.createElement("div"); bd.className = "sheet-backdrop";
       const sh = document.createElement("div"); sh.className = "sheet";
-      sh.innerHTML = `<div class="big-emoji">${a.emoji}</div>
+      sh.innerHTML = `<div class="big-emoji">${em(a.emoji)}</div>
         <div class="muted" style="margin-top:6px;font-weight:700">Новое достижение</div>
         <h2 class="grad-text">${esc(a.title)}</h2>
         <p class="muted" style="margin:0 0 20px">${esc(a.desc)}</p>
@@ -565,7 +565,11 @@ const picon = (name, size = 34, hue = "brand") => {
   const [l, d] = PAL[hue] || PAL.brand;
   return `<svg class="picon" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true">${b.replaceAll("#8fbffa", l).replaceAll("#2859c5", d)}</svg>`;
 };
-const ico = (name, size = 40, cls = "") => COLORED[name]
+/* emoji курса, урока и значка → цветная иконка Plump (если для эмодзи нет иконки — остаётся эмодзи) */
+const em = e => { const m = (window.PLUMP_EM || {})[e]; if (!m || !(window.PLUMP || {})[m[0]]) return e;
+  const [l, d] = PAL[m[1]] || PAL.brand;
+  return `<svg class="picon pem" viewBox="0 0 48 48" aria-hidden="true">${window.PLUMP[m[0]].replaceAll("#8fbffa", l).replaceAll("#2859c5", d)}</svg>`; };
+const ico = (name, size = 40, cls = "") => (window.PLUMP_UI || {})[name] ? picon(window.PLUMP_UI[name][0], size, window.PLUMP_UI[name][1]) : COLORED[name]
   ? `<img class="aico cim ${cls}" src="${cSrc(name)}" width="${size}" height="${size}" alt="" draggable="false">`
   : `<i class="li aico ${cls}" data-i="${ICON[name] || name}" style="width:${size}px;height:${size}px" aria-hidden="true"></i>`;
 document.addEventListener("click", e => {
@@ -717,10 +721,10 @@ SCREENS.grade = () => `
   <div class="grades stagger">${Array.from({ length: 11 }, (_, i) => {
     const g = i + 1, t = trackForGrade(g);
     return `<button class="grade-tile" style="--tc:${t.color}" data-act="grade" data-g="${g}">
-      <span class="e">${t.emoji}</span><b>${g}</b><small>класс</small><span class="bar"></span></button>`;
+      <span class="e">${em(t.emoji)}</span><b>${g}</b><small>класс</small><span class="bar"></span></button>`;
   }).join("")}</div>
   <div class="panel reveal" style="margin-top:18px">
-    ${C.tracks.map(t => `<div class="row" style="margin:7px 0"><span style="font-size:20px">${t.emoji}</span>
+    ${C.tracks.map(t => `<div class="row" style="margin:7px 0"><span style="font-size:20px">${em(t.emoji)}</span>
       <span class="grow"><b>${gradesLabel(t)}</b> <span class="muted">· ${esc(t.title)}</span></span></div>`).join("")}
   </div>`;
 
@@ -731,7 +735,7 @@ SCREENS.home = () => {
   const lessonsDone = Object.keys(S.results).filter(isPassed).length;
   const words = t.lessons.map(l => l.title.toLowerCase());
   const badges = S.achievements.map(c => ACH[c]).filter(Boolean);
-  const marquee = [...badges.map(a => `<span>${a.emoji} ${esc(a.title)}</span>`),
+  const marquee = [...badges.map(a => `<span>${em(a.emoji)} ${esc(a.title)}</span>`),
     ...C.achievements.filter(a => !S.achievements.includes(a.code)).map(a => `<span class="off">🔒 ${esc(a.title)}</span>`)].join("");
   return `${brandbar()}
   <section class="hero">
@@ -753,7 +757,7 @@ SCREENS.home = () => {
     <div class="row">
       ${ring(total ? done / total * 100 : 0, { size: 84, stroke: 9, label: `${done}/${total}`, sub: "уроков" })}
       <div class="grow">
-        <small class="muted">${t.emoji} ${esc(t.title)} · ${gradesLabel(t)}</small>
+        <small class="muted">${em(t.emoji)} ${esc(t.title)} · ${gradesLabel(t)}</small>
         <div style="font:600 19px/1.25 var(--serif);margin:3px 0 4px">${next ? esc(next.title) : "Курс пройден!"}</div>
         <small class="shimmer-text">${esc(S.user.rank)}${S.user.toNext ? ` · ещё ${S.user.toNext} ⭐ до нового звания` : ""}</small>
       </div>
@@ -786,7 +790,7 @@ SCREENS.tracks = () => `
   <div class="stagger">${C.tracks.map(t => {
     const d = passedCount(t), n = t.lessons.length, mine = t.id === myTrack().id;
     return `<div style="--c:${t.color};margin-bottom:14px">${folder(gradesLabel(t) + (mine ? " · твой" : ""), `
-      <span class="track-row"><span class="track-emoji" style="--tc:${t.color}">${t.emoji}</span>
+      <span class="track-row"><span class="track-emoji" style="--tc:${t.color}">${em(t.emoji)}</span>
         <span class="grow"><span class="tile-title" style="margin:0">${esc(t.title)}</span><span class="tile-sub">${esc(t.subtitle)}</span></span></span>
       <div style="margin-top:12px">${seg(d / n * 100, `${d} из ${n} уроков`)}</div>`, `data-act="openTrack" data-id="${t.id}"`, "spot")}</div>`;
   }).join("")}</div>`;
@@ -795,7 +799,7 @@ SCREENS.track = ({ id }) => {
   const t = TRACK[id]; setAccent(t.color);
   const firstOpen = t.lessons.find(l => !isPassed(l.id));
   const d = passedCount(t);
-  return `${topbar(esc(t.title), `${t.emoji} ${gradesLabel(t)}`)}
+  return `${topbar(esc(t.title), `${em(t.emoji)} ${gradesLabel(t)}`)}
   <section class="hero">
     ${heroBg()}
     <div class="content">
@@ -810,7 +814,7 @@ SCREENS.track = ({ id }) => {
     const cls = passed ? (r[0] === r[1] ? "perfect" : "done") : !open ? "locked" : l === firstOpen ? "current" : "";
     return `${sec ? `<div class="path-section"><span>${esc(sec.title)}</span></div>` : ""}<div class="node-wrap" style="--k:${Math.sin(i * 1.25).toFixed(2)}">
       ${l === firstOpen && open ? `<span class="node-tag">СТАРТ</span>` : ""}
-      <button class="node ${cls}" data-act="openLesson" data-id="${l.id}" aria-label="${esc(l.title)}">${!open ? ico("lock", 40) : l.emoji}</button>
+      <button class="node ${cls}" data-act="openLesson" data-id="${l.id}" aria-label="${esc(l.title)}">${!open ? ico("lock", 40) : em(l.emoji)}</button>
       <div class="node-label">${i + 1}. ${esc(l.title)}
         ${r ? `<div class="node-stars">${"⭐".repeat(r[0])}${"☆".repeat(r[1] - r[0])}</div>` : ""}</div>
     </div>`;
@@ -820,12 +824,12 @@ SCREENS.track = ({ id }) => {
 SCREENS.lesson = ({ id, step = 0 }) => {
   const l = LESSON[id], t = LTRACK[id]; setAccent(t.color);
   const idx = t.lessons.indexOf(l) + 1;
-  const head = topbar(esc(l.title), `${t.emoji} Урок ${idx} · ${["Теория", "Пример", "Практика"][step]}`) +
+  const head = topbar(esc(l.title), `${em(t.emoji)} Урок ${idx} · ${["Теория", "Пример", "Практика"][step]}`) +
     `<div class="steps">${[0, 1, 2].map(s => `<i class="${s <= step ? "on" : ""}"></i>`).join("")}</div>`;
   if (step === 0) {
     const blocks = l.theory.split("\n\n").map(b => `<p style="margin:0 0 12px">${b.replace(/\n/g, "<br>")}</p>`).join("");
     return head + `${videoCard(l)}
-      <div class="panel lesson-text reveal"><div style="font-size:34px;margin-bottom:6px">${l.emoji}</div>${blocks}</div>
+      <div class="panel lesson-text reveal"><div style="font-size:34px;margin-bottom:6px">${em(l.emoji)}</div>${blocks}</div>
       <div class="sticky-bottom"><button class="btn shine" data-act="step" data-id="${id}" data-step="1">Понятно, дальше</button></div>`;
   }
   return head + `${codeWindow(l.code, id, true)}
@@ -869,7 +873,7 @@ SCREENS.quiz = () => {
   const bottom = Q.revealed
     ? `<div class="sticky-bottom"><button class="btn shine" data-act="next">${Q.pos + 1 >= n ? "Итоги" : "Дальше"}</button></div>`
     : `<button class="btn ghost" style="margin-top:14px" data-act="skip">Не знаю — покажи ответ</button>`;
-  const sub = Q.mode === "lesson" ? `${t.emoji} ${esc(l.title)}` : `🔁 Работа над ошибками · ${esc(l.title)}`;
+  const sub = Q.mode === "lesson" ? `${em(t.emoji)} ${esc(l.title)}` : `🔁 Работа над ошибками · ${esc(l.title)}`;
   return `${topbar(`Задание ${Q.pos + 1} из ${n}`, sub, "✕")}
     ${seg(Q.pos / n * 100, "Практика")}
     <div class="q-title">${esc(q.q)}</div>
@@ -1061,8 +1065,8 @@ SCREENS.review = () => {
       <button class="btn shine" data-act="review">Начать (до 5 заданий)</button></div>
     <div class="section"><h3>По темам</h3></div>
     <div class="stagger">${Object.entries(groups).map(([lid, n]) => `<div class="panel row">
-      <span style="font-size:24px">${LESSON[lid].emoji}</span><span class="grow"><b>${esc(LESSON[lid].title)}</b><br>
-      <small class="muted">${LTRACK[lid].emoji} ${esc(LTRACK[lid].title)}</small></span><b>${n}</b></div>`).join("")}</div>`;
+      <span style="font-size:24px">${em(LESSON[lid].emoji)}</span><span class="grow"><b>${esc(LESSON[lid].title)}</b><br>
+      <small class="muted">${em(LTRACK[lid].emoji)} ${esc(LTRACK[lid].title)}</small></span><b>${n}</b></div>`).join("")}</div>`;
 };
 
 SCREENS.progress = () => {
@@ -1090,11 +1094,11 @@ SCREENS.progress = () => {
     <div class="section"><h3>Значки</h3><small class="muted">${S.achievements.length} из ${C.achievements.length}</small></div>
     <div class="badges stagger">${C.achievements.map(a => {
       const got = S.achievements.includes(a.code);
-      return `<button class="badge ${got ? "got" : "locked"}" data-act="badgeInfo" data-code="${a.code}"><span class="e">${a.emoji}</span><b>${esc(a.title)}</b></button>`;
+      return `<button class="badge ${got ? "got" : "locked"}" data-act="badgeInfo" data-code="${a.code}"><span class="e">${em(a.emoji)}</span><b>${esc(a.title)}</b></button>`;
     }).join("")}</div>
     <div class="section"><h3>Курсы</h3></div>
     <div class="stagger">${C.tracks.map(t => { const d = passedCount(t); return `<div class="panel" style="--c:${t.color}">
-      <div class="row" style="margin-bottom:10px"><span style="font-size:22px">${t.emoji}</span><b class="grow">${esc(t.title)}</b><small class="muted">${gradesLabel(t)}</small></div>
+      <div class="row" style="margin-bottom:10px"><span style="font-size:22px">${em(t.emoji)}</span><b class="grow">${esc(t.title)}</b><small class="muted">${gradesLabel(t)}</small></div>
       ${seg(d / t.lessons.length * 100, `${d} из ${t.lessons.length} уроков`)}</div>`; }).join("")}</div>`;
 };
 
@@ -1190,7 +1194,7 @@ const ACTIONS = {
     go("quiz", {}, true);
   },
   flip: el => { el.classList.toggle("on"); haptic(); },
-  badgeInfo(el) { const a = ACH[el.dataset.code]; toast(`${a.emoji} <b>${esc(a.title)}</b> — ${esc(a.desc)}`, 2600); },
+  badgeInfo(el) { const a = ACH[el.dataset.code]; toast(`${em(a.emoji)} <b>${esc(a.title)}</b> — ${esc(a.desc)}`, 2600); },
 };
 
 document.addEventListener("click", (e) => {
