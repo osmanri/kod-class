@@ -84,13 +84,15 @@ function similarPrompt(grade, lesson, q, lang) {
 ${orig}
 
 Составь ОДНО НОВОЕ задание на тот же навык, той же сложности, но с другими числами, словами или кодом (не копируй исходное).
+Это вариант №${1 + Math.floor(Math.random() * 90)}: каждый вариант должен отличаться — бери другие числа и другую формулировку${Math.random() < 0.5 ? ", лучше с небольшим примером кода или ситуацией из жизни школьника" : ", можно спросить «наоборот» (по результату найти исходные данные)"}.
 Требования:
+- ОБЯЗАТЕЛЬНО: если в задании есть числа, главным числом сделай ${[5, 6, 7, 8, 9, 12, 15, 20][Math.floor(Math.random() * 8)]} (а не числа из исходного задания и не соседние с ними).
 - 4 варианта ответа, ровно один верный; неверные — правдоподобные (типичные ошибки учеников).
 - Если в задании есть код, положи его в поле code (Python, если тема про Python), а в q — только вопрос. Код должен быть коротким (до 8 строк) и рабочим.
 - Обязательно сам проверь ответ: мысленно выполни код или посчитай, верный вариант должен быть действительно верным.
 - answer — номер верного варианта (0–3).
 - explain — 1–2 предложения, почему ответ верный.
-- Язык: ${lang === "kk" ? "казахский (кириллица; код и его вывод — как есть)" : "русский"}. Без приветствий и эмодзи.`;
+- Язык: ${lang === "kk" ? "казахский (кириллица; код и его вывод — как есть)" : "русский"}. Название языка пиши латиницей: Python (не «Пайтон», не «Пифон»). Без приветствий и эмодзи.`;
 }
 
 function buildSystem(grade, lid, qi) {
@@ -162,7 +164,7 @@ async function similar(req, res, user, b) {
   const lang = b.lang === "kk" ? "kk" : "ru";
   const base = {
     contents: [{ role: "user", parts: [{ text: similarPrompt(grade, lesson, q, lang) }] }], safetySettings: SAFETY,
-    generationConfig: { temperature: 0.8, maxOutputTokens: 700, responseMimeType: "application/json", responseSchema: SIM_SCHEMA },
+    generationConfig: { temperature: 1, maxOutputTokens: 700, responseMimeType: "application/json", responseSchema: SIM_SCHEMA },
   };
   try {
     const { r, last } = await race(MODELS(), () => base, false);
@@ -175,7 +177,8 @@ async function similar(req, res, user, b) {
       && Number.isInteger(t.answer) && t.answer >= 0 && t.answer < t.options.length;
     if (!ok) { refund(user.id, "sim"); return res.json({ error: "😵 Не получилось придумать задание. Попробуй ещё раз." }); }
     // перемешиваем варианты, чтобы верный не стоял всегда на одном месте
-    const order = t.options.map((_, i) => i).sort(() => Math.random() - 0.5);
+    const order = t.options.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     const task = { q: t.q.trim().slice(0, 400), code: typeof t.code === "string" ? t.code.replace(/\s+$/, "").slice(0, 600) : "",
       options: order.map(i => t.options[i].trim().slice(0, 160)), answer: order.indexOf(t.answer), explain: String(t.explain || "").trim().slice(0, 400) };
     return res.json({ task });
