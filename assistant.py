@@ -12,7 +12,7 @@ from collections import defaultdict, deque
 
 import aiohttp
 
-from config import AI_DAILY_LIMIT, GEMINI_API_KEY, GEMINI_MODEL
+from config import AI_DAILY_BUDGET, AI_DAILY_LIMIT, GEMINI_API_KEY, GEMINI_FALLBACK_MODEL, GEMINI_MODEL
 from content import LESSON_BY_ID, LESSON_TRACK
 
 log = logging.getLogger(__name__)
@@ -41,7 +41,8 @@ SYSTEM = """Ты — «Кодик», дружелюбный робот-наст�
 {task}"""
 
 _calls: dict[int, deque] = defaultdict(deque)   # минутный ограничитель
-_day: dict[tuple[int, str], int] = defaultdict(int)  # суточный лимит
+_day: dict[tuple[int, str], int] = defaultdict(int)  # суточный лимит ученика
+_total: dict[str, int] = defaultdict(int)  # общий суточный счётчик школы
 
 
 def _limited(uid: int) -> str | None:
@@ -51,12 +52,24 @@ def _limited(uid: int) -> str | None:
         q.popleft()
     if len(q) >= 6:
         return "⏳ Кодик не успевает! Подожди минутку и спроси ещё раз."
-    day = (uid, time.strftime("%Y-%m-%d"))
+    today = time.strftime("%Y-%m-%d")
+    day = (uid, today)
     if _day[day] >= AI_DAILY_LIMIT:
-        return "🌙 На сегодня вопросов хватит — Кодик пошёл отдыхать. Приходи завтра!"
+        return f"🌙 Ты уже задал Кодику {AI_DAILY_LIMIT} вопросов — на сегодня хватит. Приходи завтра!"
+    if _total[today] >= AI_DAILY_BUDGET:   # общий потолок на всю школу, чтобы не выйти за бесплатный лимит Google
+        return "🌙 Кодик сегодня очень устал — вопросов от всего класса слишком много. Попробуй завтра!"
     q.append(now)
     _day[day] += 1
+    _total[today] += 1
     return None
+
+
+def _refund(uid: int) -> None:
+    """Если Google не ответил — вопрос не считается потраченным."""
+    today = time.strftime("%Y-%m-%d")
+    if _day[(uid, today)] > 0:
+        _day[(uid, today)] -= 1
+        _total[today] = max(0, _total[today] - 1)
 
 
 def _strip_html(s: str) -> str:
@@ -97,23 +110,34 @@ async def ask(uid: int, grade: int, text: str, lid: str | None = None, qi: int |
     body = {
         "systemInstruction": {"parts": [{"text": build_system(grade, lid, qi)}]},
         "contents": contents,
-        "generationConfig": {"temperature": 0.6, "maxOutputTokens": 400},
+        "generationConfig": {"temperature": 0.6, "maxOutputTokens": 500},
         "safetySettings": [{"category": c, "threshold": "BLOCK_LOW_AND_ABOVE" if c != "HARM_CATEGORY_CIVIC_INTEGRITY" else "BLOCK_MEDIUM_AND_ABOVE"}
                            for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
                                      "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")],
     }
+    models = [m for m in dict.fromkeys([GEMINI_MODEL, GEMINI_FALLBACK_MODEL]) if m]
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25), trust_env=True) as s:
-            async with s.post(URL.format(model=GEMINI_MODEL), json=body,
-                              headers={"x-goog-api-key": GEMINI_API_KEY}) as r:
-                data = await r.json()
-                if r.status != 200:
-                    log.warning("Gemini %s: %s", r.status, str(data)[:300])
+            for i, model in enumerate(models):
+                b = body
+                if "lite" not in model:   # у «умных» моделей отключаем долгие размышления: быстрее и дешевле
+                    b = {**body, "generationConfig": {**body["generationConfig"], "thinkingConfig": {"thinkingBudget": 0}}}
+                async with s.post(URL.format(model=model), json=b, headers={"x-goog-api-key": GEMINI_API_KEY}) as r:
+                    data = await r.json()
+                    if r.status == 200:
+                        break
+                    log.warning("Gemini %s (%s): %s", r.status, model, str(data)[:300])
+                    if r.status in (429, 500, 503) and i + 1 < len(models):
+                        continue   # перегрузка или лимит — пробуем запасную модель
+                    _refund(uid)
+                    if r.status == 429:
+                        return "🌙 Кодик сейчас перегружен вопросами. Попробуй чуть позже!"
                     return "😵 Кодик задумался и не смог ответить. Попробуй ещё раз чуть позже."
         parts = data["candidates"][0]["content"]["parts"]
-        return "".join(p.get("text", "") for p in parts).strip() or "Давай попробуем иначе — переформулируй вопрос 🙂"
+        return "".join(p.get("text", "") for p in parts if not p.get("thought")).strip() or "Давай попробуем иначе — переформулируй вопрос 🙂"
     except (KeyError, IndexError):
         return "🙈 Этот вопрос Кодику не подходит. Спроси что-нибудь по теме урока!"
     except Exception:
+        _refund(uid)
         log.exception("Gemini request failed")
         return "📡 Нет связи с Кодиком. Попробуй позже."

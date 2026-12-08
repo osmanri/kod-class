@@ -145,7 +145,7 @@ function setAccent() {
 
 // ─────────────── роутер ───────────────
 const stack = [];
-const NAV = [["home", "house", "Главная"], ["tracks", "folders", "Курсы"], ["progress", "trophy", "Прогресс"], ["top", "award", "Рейтинг"]];
+const NAV = [["home", "house", "Главная"], ["tracks", "folders", "Курсы"], ["progress", "trophy", "Прогресс"]];
 function go(name, params = {}, replace = false) {
   if (replace) stack.pop();
   stack.push({ name, params });
@@ -632,7 +632,7 @@ SCREENS.home = () => {
 
   <div class="section"><h3>Значки</h3><small class="muted">${badges.length} из ${C.achievements.length}</small></div>
   <div class="marquee"><div class="marquee-track">${marquee}${marquee}</div></div>
-  ${ONLINE ? "" : `<p class="muted center" style="font-size:12.5px;margin-top:22px">Прогресс хранится на этом устройстве. Общий прогресс и рейтинг появятся, когда приложение подключено к серверу бота.</p>`}`;
+  ${ONLINE ? "" : `<p class="muted center" style="font-size:12.5px;margin-top:22px">Прогресс хранится на этом устройстве. Общий прогресс появится, когда приложение подключено к серверу бота.</p>`}`;
 };
 
 SCREENS.tracks = () => `
@@ -873,27 +873,6 @@ SCREENS.progress = () => {
       ${seg(d / t.lessons.length * 100, `${d} из ${t.lessons.length} уроков`)}</div>`; }).join("")}</div>`;
 };
 
-SCREENS.top = ({ tab = "all" }) => {
-  setAccent(myTrack().color);
-  const rows = tab === "week" ? S.topWeek : S.top;
-  const me = S.user.id;
-  const podium = [rows[1], rows[0], rows[2]];
-  const colors = ["#c9c5bc", "#e3b341", "#d9946b"], heights = [86, 118, 66];
-  return `<div class="topbar"><div class="grow"><small class="muted">${esc(C.school)}</small><h2>Рейтинг</h2></div>${ico("trophy", 34)}</div>
-    <div class="tabs"><span class="tab-ind" style="transform:translateX(${tab === "week" ? 100 : 0}%)"></span>
-      <button class="${tab === "all" ? "on" : ""}" data-act="topTab" data-tab="all">Школа</button>
-      <button class="${tab === "week" ? "on" : ""}" data-act="topTab" data-tab="week">Неделя</button></div>
-    ${rows.length ? `<div class="podium">${podium.map((r, k) => r ? `<div class="p">
-      <div class="av" style="background:${colors[k]}">${esc((r.name || "?")[0])}</div>
-      <small><b>${esc(r.name)}</b></small><div class="muted" style="font-size:12px">${r.stars} ⭐</div>
-      <div class="col" style="height:${heights[k]}px;background:${colors[k]};animation-delay:${k * .12}s">${[2, 1, 3][k]}</div></div>` : `<div class="p"></div>`).join("")}</div>` : ""}
-    <div class="panel stagger" style="padding:6px 12px">${rows.length ? rows.map((r, i) => `
-      <div class="lb-row ${r.id === me ? "me" : ""}"><b style="width:28px;font-family:var(--serif)">${["🥇", "🥈", "🥉"][i] || i + 1}</b>
-        <span class="grow"><b>${esc(r.name)}</b>${r.id === me ? " <small class='muted'>· ты</small>" : ""}<br><small class="muted">${r.grade ? r.grade + " класс" : ""}</small></span>
-        <b>${r.stars} ⭐</b></div>`).join("") : `<p class="center muted">Пока пусто — стань первым! 🚀</p>`}</div>
-    ${tab === "week" ? `<p class="center muted" style="font-size:12.5px">Рейтинг недели обнуляется каждый понедельник — у всех равные шансы</p>` : ""}`;
-};
-
 SCREENS.glossary = () => `${topbar("Справочник", "нажми на карточку, чтобы перевернуть")}
   <div class="grid2 stagger">${C.glossary.map(g => `
     <button class="flip" data-act="flip"><span class="flip-inner" style="display:block">
@@ -945,11 +924,6 @@ const ACTIONS = {
     Q.pos++; Q.tries = 0; Q.excluded = []; Q.revealed = false; Q.feedback = null; Q.lastPick = null;
     if (Q.pos >= Q.items.length) return finishQuiz();
     go("quiz", {}, true);
-  },
-  topTab(el) {
-    const ind = document.querySelector(".tab-ind");
-    if (ind) ind.style.transform = `translateX(${el.dataset.tab === "week" ? 100 : 0}%)`;
-    setTimeout(() => go("top", { tab: el.dataset.tab }, true), 160);
   },
   flip: el => { el.classList.toggle("on"); haptic(); },
   badgeInfo(el) { const a = ACH[el.dataset.code]; toast(`${a.emoji} <b>${esc(a.title)}</b> — ${esc(a.desc)}`, 2600); },

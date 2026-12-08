@@ -63,8 +63,8 @@ async def cb_myclass(cb: CallbackQuery):
         return await show(
             cb,
             "🏫 <b>Мой класс</b>\n\nТы пока не в классе.\n\n"
-            "Попроси у учителя <b>код класса</b> (6 символов) — и ты увидишь домашние задания, "
-            "рейтинг одноклассников и сможешь задавать вопросы учителю.",
+            "Попроси у учителя <b>код класса</b> (6 символов) — и ты увидишь домашние задания "
+            "и сможешь задавать вопросы учителю.",
             kb([btn("🔑 Ввести код класса", "join")],
                [btn("✉️ Вопрос учителю", "ask")],
                [btn("🏠 Меню", "menu")]),
@@ -85,14 +85,9 @@ async def cb_myclass(cb: CallbackQuery):
         if not done:
             rows.append([btn(f"📌 Сделать: {l['title']}", f"lesson:{l['id']}")])
 
-    top = db.top_class(cls["code"], 10)
-    medals = ["🥇", "🥈", "🥉"]
-    top_lines = [f"{medals[i] if i < 3 else f'{i + 1}.'} {esc(r['name'])} — {r['stars']} ⭐"
-                 + (" ← ты" if r["id"] == cb.from_user.id else "") for i, r in enumerate(top)]
     text = (
         f"🏫 <b>Класс «{esc(cls['name'])}»</b>\n\n"
         f"📌 <b>Домашние задания</b>\n" + ("\n".join(hw_lines) if hw_lines else "Пока нет 🎉")
-        + "\n\n🥇 <b>Рейтинг класса</b>\n" + "\n".join(top_lines)
     )
     rows += [[btn("✉️ Вопрос учителю", "ask")],
              [btn("🚪 Выйти из класса", "leave"), btn("🏠 Меню", "menu")]]

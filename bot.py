@@ -4,7 +4,7 @@
   Учи.ру      — вторая попытка с подсказкой, путь уроков по порядку, кабинет учителя
   Khan Academy— микро-шаги «теория → пример → практика», освоение (mastery)
   Stepik      — задачи с вводом ответа, сертификаты
-  Duolingo    — серия дней 🔥, напоминания, недельный рейтинг, достижения
+  Duolingo    — серия дней 🔥, напоминания, достижения
   ЯКласс      — работа над ошибками, домашние задания со сроком, справочник
 
 Запуск:  python bot.py   (токен берётся из .env → BOT_TOKEN)
@@ -129,17 +129,24 @@ def menu_screen(user_id: int):
     rows = [
         [btn(f"▶️ Продолжить: {nxt['title']}", f"lesson:{nxt['id']}")] if nxt
         else [btn("📝 Контрольная по курсу", f"exam:{track['id']}")],
-        [btn("📚 Уроки курса", f"track:{track['id']}")],
-        [InlineKeyboardButton(text="📱 Открыть приложение", web_app=WebAppInfo(url=WEBAPP_URL))] if WEBAPP_URL else [],
+        [btn("📚 Уроки курса", f"track:{track['id']}"), btn("🎯 Задача дня", "daily")],
         [btn(f"📌 Домашка ({len(hw_todo)})", "myclass")] if hw_todo else [],
-        [btn(f"🔁 Работа над ошибками ({n_mist})", "review")] if n_mist else [],
-        [btn("🎯 Задача дня", "daily"), btn("🏆 Прогресс", "progress")],
-        [btn("🥇 Рейтинг", "top:all"), btn("🏫 Мой класс", "myclass")],
-        [btn("📖 Справочник", "glossary"), btn("🗂 Все курсы", "tracks")],
-        [btn("⚙️ Настройки", "settings"), btn("ℹ️ Как учиться", "about")],
-        [btn("👩‍🏫 Кабинет учителя", "teacher")] if is_teacher(user_id) else [],
+        [btn(f"🔁 Ошибки ({n_mist})", "review")] if n_mist else [],
+        [btn("🤖 Спросить Кодика", "aigen"), btn("📖 Справочник", "glossary")],
+        [InlineKeyboardButton(text="📱 Открыть приложение", web_app=WebAppInfo(url=WEBAPP_URL))] if WEBAPP_URL else [],
+        [btn("🏆 Прогресс и значки", "progress"), btn("➕ Ещё", "more")],
     ]
     return text, kb(*rows)
+
+
+def more_screen(user_id: int):
+    rows = [
+        [btn("🗂 Все курсы", "tracks"), btn("🏫 Мой класс", "myclass")],
+        [btn("⚙️ Настройки", "settings"), btn("ℹ️ Как учиться", "about")],
+        [btn("👩‍🏫 Кабинет учителя", "teacher")] if is_teacher(user_id) else [],
+        [btn("🏠 Меню", "menu")],
+    ]
+    return "➕ <b>Ещё</b>\n\nКурсы других классов, класс и домашка, настройки и подсказки.", kb(*rows)
 
 
 def track_screen(user_id: int, track: dict):
@@ -413,7 +420,7 @@ async def cmd_start(message: Message):
             "Научишься программировать — от первых алгоритмов до задач ЕГЭ.\n\n"
             "📖 короткие уроки · 🧠 практика · 🔁 работа над ошибками\n"
             "📝 контрольные и сертификаты · 🏫 классы и ДЗ\n"
-            "⭐ звёзды · 🎖 значки · 🔥 серия дней · 🥇 рейтинг",
+            "⭐ звёзды · 🎖 значки · 🔥 серия дней · 🤖 помощник Кодик",
             kb(),
             banner="main",
         )
@@ -443,18 +450,11 @@ async def cmd_lessons(message: Message):
     await show(message, text, markup, banner=f"track_{track['id']}")
 
 
-@dp.message(Command("top"))
-async def cmd_top(message: Message):
-    ensure_user(message.from_user)
-    text, markup = top_screen(message.from_user.id, "all")
-    await show(message, text, markup, banner="top")
-
-
 @dp.message(Command("help"))
 async def cmd_help(message: Message):
     await message.answer(
         "ℹ️ <b>Команды</b>\n\n/start — начать\n/menu — главное меню\n"
-        "/lessons — уроки моего класса\n/top — рейтинг\n/help — помощь"
+        "/lessons — уроки моего класса\n/kodik — спросить помощника Кодика\n/help — помощь"
         + ("\n\n👩‍🏫 <b>Учителю</b>\n/teacher — кабинет учителя\n/broadcast текст — объявление всем"
            if is_teacher(message.from_user.id) else "")
     )
@@ -483,6 +483,12 @@ async def cb_menu(cb: CallbackQuery):
     if not ensure_user(cb.from_user)["grade"]:
         return await cb_chgrade(cb)
     text, markup = menu_screen(cb.from_user.id)
+    await show(cb, text, markup, banner="main")
+
+
+@dp.callback_query(F.data == "more")
+async def cb_more(cb: CallbackQuery):
+    text, markup = more_screen(cb.from_user.id)
     await show(cb, text, markup, banner="main")
 
 
@@ -524,7 +530,7 @@ async def cb_example(cb: CallbackQuery):
 
 # ───────────────────────────── помощник «Кодик» ─────────────────────────────
 _ai_history: dict[int, list] = {}
-AI_END = kb([btn("✅ Спасибо, закончить", "aiend")])
+AI_END = kb([btn("✅ Спасибо, закончить", "aiend"), btn("🏠 Меню", "menu")])
 
 
 async def _ai_start(cb: CallbackQuery, lid: str, qi: str):
@@ -534,6 +540,26 @@ async def _ai_start(cb: CallbackQuery, lid: str, qi: str):
     await cb.message.answer(
         "🤖 <b>Кодик на связи!</b> Задай вопрос по уроку — я помогу подсказкой, но готовый ответ не скажу: "
         "ты справишься сам 💪\n\n<i>Напиши вопрос сообщением.</i>", reply_markup=AI_END)
+
+
+async def _ai_general(user_id: int, message: Message):
+    awaiting[user_id] = ("ai", ":")
+    _ai_history[user_id] = []
+    await message.answer(
+        "🤖 <b>Привет, я Кодик!</b> Спроси про информатику, Python или Scratch — объясню и подскажу, "
+        "но готовые ответы на задания не выдаю 💪\n\n<i>Напиши вопрос сообщением.</i>", reply_markup=AI_END)
+
+
+@dp.callback_query(F.data == "aigen")
+async def cb_ai_general(cb: CallbackQuery):
+    await cb.answer()
+    await _ai_general(cb.from_user.id, cb.message)
+
+
+@dp.message(Command("kodik"))
+async def cmd_kodik(message: Message):
+    ensure_user(message.from_user)
+    await _ai_general(message.from_user.id, message)
 
 
 @dp.callback_query(F.data == "aiq")
@@ -558,7 +584,8 @@ async def cb_ai_end(cb: CallbackQuery):
     s = _sessions.get(cb.from_user.id)
     if s:
         return await ask(cb.message, s)
-    await cb.message.edit_reply_markup(reply_markup=None)
+    text, markup = menu_screen(cb.from_user.id)
+    await show(cb, text, markup, banner="main")
 
 
 async def _ai_reply(message: Message, arg: str):
@@ -657,7 +684,7 @@ async def cb_next(cb: CallbackQuery):
     await ask(cb, s)
 
 
-# ───────────────────────────── прогресс, значки, рейтинг ─────────────────────────────
+# ───────────────────────────── прогресс и значки ─────────────────────────────
 
 @dp.callback_query(F.data == "progress")
 async def cb_progress(cb: CallbackQuery):
@@ -700,34 +727,6 @@ async def cb_badges(cb: CallbackQuery):
              for c, (e, t, d) in ACHIEVEMENTS.items()]
     await show(cb, f"🎖 <b>Значки · {len(got)}/{len(ACHIEVEMENTS)}</b>\n\n" + "\n".join(lines),
                kb([btn("⬅️ Прогресс", "progress"), btn("🏠 Меню", "menu")]))
-
-
-def top_screen(user_id: int, mode: str):
-    medals = ["🥇", "🥈", "🥉"]
-    cls = db.user_class(user_id)
-    if mode == "week":
-        title, rows = "📅 Рейтинг недели", db.top_week(10)
-        note = "\n\n<i>Обнуляется каждый понедельник — у всех равные шансы!</i>"
-    elif mode == "class" and cls:
-        title, rows, note = f"🏫 Рейтинг класса «{esc(cls['name'])}»", db.top_class(cls["code"], 15), ""
-    else:
-        mode, title, rows, note = "all", "🥇 Рейтинг школы", db.top(10), ""
-    lines = []
-    for i, r in enumerate(rows):
-        place = medals[i] if i < 3 else f"{i + 1}."
-        me = " ← ты" if r["id"] == user_id else ""
-        grade = f" · {r['grade']} кл." if r["grade"] else ""
-        lines.append(f"{place} <b>{esc(r['name'] or 'Ученик')}</b>{grade} — {r['stars']} ⭐{me}")
-    text = f"<b>{title}</b>\n\n" + ("\n".join(lines) if lines else "Пока пусто — стань первым! 🚀") + note
-    tabs = [btn(("• " if mode == m else "") + label, f"top:{m}")
-            for m, label in (("all", "Школа"), ("week", "Неделя"), ("class", "Класс")) if m != "class" or cls]
-    return text[:1024], kb(tabs, [btn("🏠 Меню", "menu")])
-
-
-@dp.callback_query(F.data.startswith("top:"))
-async def cb_top(cb: CallbackQuery):
-    text, markup = top_screen(cb.from_user.id, cb.data.split(":")[1])
-    await show(cb, text, markup, banner="top")
 
 
 # ───────────────────────────── задача дня ─────────────────────────────
@@ -808,7 +807,7 @@ async def cb_about(cb: CallbackQuery):
         "🔓 Урок засчитан, если половина заданий решена с первой попытки.\n"
         "🔁 Ошибки попадают в «Работу над ошибками».\n"
         "📝 После курса — контрольная и 📜 сертификат.\n"
-        "🏫 Вступи в класс по коду учителя — там ДЗ и рейтинг класса.\n"
+        "🏫 Вступи в класс по коду учителя — там домашние задания.\n🤖 Застрял? Спроси Кодика: он подскажет, но не выдаст ответ.\n"
         "🔥 Занимайся каждый день, чтобы росла серия!\n\n"
         "Запускать код: scratch.mit.edu · online-python.com",
         kb([btn("🏠 Меню", "menu")]),
@@ -893,7 +892,7 @@ async def main():
         BotCommand(command="start", description="🎓 Начать"),
         BotCommand(command="menu", description="🏠 Главное меню"),
         BotCommand(command="lessons", description="📚 Мои уроки"),
-        BotCommand(command="top", description="🥇 Рейтинг"),
+        BotCommand(command="kodik", description="🤖 Спросить Кодика"),
         BotCommand(command="help", description="ℹ️ Помощь"),
     ])
     asyncio.create_task(reminders_loop(bot))
