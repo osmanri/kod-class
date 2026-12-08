@@ -24,7 +24,7 @@ def make(lang: str, sub: str):
     img.paste(logo, (W - 96 - 300, (H - 300) // 2), logo)
     d.text((96, 190), "InfoBilim", font=font("SourceSerif4-SemiBold.ttf", 120), fill=CREAM)
     for i, line in enumerate(sub.split("\n")):
-        d.text((100, 345 + i * 46), line, font=font("Manrope-SemiBold.ttf", 32), fill=MUTED)
+        d.text((100, 345 + i * 46), line, font=font("Inter-SemiBold.otf", 31), fill=MUTED)
     OUT.mkdir(exist_ok=True)
     img.save(OUT / f"brand_{lang}.png", optimize=True)
     print("✓", lang)

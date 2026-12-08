@@ -609,7 +609,9 @@ function fillMsg(d, text) {
   d.textContent = "";
   text.split("```").forEach((part, i) => {
     if (i % 2) { const pre = document.createElement("pre"); pre.textContent = part.replace(/^\w*\n/, ""); d.append(pre); }
-    else if (part.trim()) { const p = document.createElement("p"); p.textContent = part.trim(); d.append(p); }
+    else if (part.trim()) { const p = document.createElement("p");
+      part.trim().split("`").forEach((t, j) => { if (j % 2) { const c = document.createElement("code"); c.textContent = t; p.append(c); } else p.append(t); });
+      d.append(p); }
   });
 }
 async function sendChat(text) {

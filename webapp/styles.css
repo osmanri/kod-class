@@ -659,3 +659,5 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 /* иконка и число на плитках — по одной линии */
 .skew .num{display:flex;align-items:center;gap:8px;min-height:34px}
 .skew .num .aico{margin:0;flex:none;position:static;vertical-align:baseline}
+
+.kmsg p code{font:13px var(--mono,monospace);padding:1px 6px;border-radius:6px;background:rgba(127,127,127,.16)}
