@@ -7,7 +7,10 @@ const crypto = require("crypto");
 const DATA = require("./_data.json");   // системный промпт и уроки; обновляется командой python tools/export_prompt.py
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-const FALLBACK = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash";
+// gemini-3.5-flash на бесплатном тарифе даёт всего ~20 запросов в сутки, поэтому запасными стоят другие lite-модели
+const FALLBACK = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
+const EXTRA = (process.env.GEMINI_EXTRA_MODELS || "gemini-flash-lite-latest").split(",").map(x => x.trim()).filter(Boolean);
+const HEDGE_MS = +process.env.GEMINI_HEDGE_MS || 2500;
 const DAILY_LIMIT = +process.env.AI_DAILY_LIMIT || 15;     // вопросов на ученика в сутки
 const DAILY_BUDGET = +process.env.AI_DAILY_BUDGET || 450;  // всего в сутки на всю школу
 const url = (m, stream) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`;
@@ -72,6 +75,39 @@ function buildSystem(grade, lid, qi) {
 const SAFETY = ["HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH", "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT"]
   .map(category => ({ category, threshold: "BLOCK_LOW_AND_ABOVE" }));
 
+/* гонка моделей: возвращает { r: Response|null, last: HTTP-статус последней ошибки } */
+function race(models, mk, stream) {
+  return new Promise(resolve => {
+    const ctrls = []; let started = 0, pending = 0, last = 0, done = false, tick, total;
+    const finish = v => { if (done) return; done = true; clearInterval(tick); clearTimeout(total); resolve(v); };
+    const startNext = () => {
+      if (done || started >= models.length) return false;
+      const i = started++; pending++;
+      const ac = ctrls[i] = new AbortController();
+      fetch(url(models[i], stream), {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+        body: JSON.stringify(mk(models[i])), signal: ac.signal,
+      }).then(async r => {
+        pending--;
+        if (done) { try { r.body && r.body.cancel(); } catch {} return; }
+        if (r.ok) { ctrls.forEach((c, j) => j !== i && c.abort()); return finish({ r, last }); }
+        last = r.status;
+        console.warn("Gemini", r.status, models[i], (await r.text().catch(() => "")).slice(0, 160));
+        if (!startNext() && pending === 0) finish({ r: null, last });
+      }).catch(e => {
+        pending--;
+        if (done) return;
+        console.warn("Gemini net", models[i], e && e.name);
+        if (!startNext() && pending === 0) finish({ r: null, last });
+      });
+      return true;
+    };
+    startNext();
+    tick = setInterval(startNext, HEDGE_MS);
+    total = setTimeout(() => { ctrls.forEach(c => c.abort()); finish({ r: null, last }); }, 24000);
+  });
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   // проверка настройки: открыть в браузере https://ваш-сайт/api/ask — покажет, заданы ли переменные (сами значения не раскрываются)
@@ -102,28 +138,12 @@ module.exports = async (req, res) => {
       contents, safetySettings: SAFETY,
       generationConfig: { temperature: 0.6, maxOutputTokens: 400 },
     };
-    const models = [...new Set([MODEL, FALLBACK].filter(Boolean))];
-    let r = null, last = 0;
-    for (let i = 0; i < models.length; i++) {
-      const body = { ...base };
-      if (!models[i].includes("lite")) body.generationConfig = { ...base.generationConfig, thinkingConfig: { thinkingBudget: 0 } };
-      // быстрый нерабочий ответ не ждём: если модель молчит 9 с — сразу пробуем запасную
-      const ac = new AbortController(), timer = setTimeout(() => ac.abort(), i + 1 < models.length ? 9000 : 20000);
-      try {
-        r = await fetch(url(models[i], stream), {
-          method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-          body: JSON.stringify(body), signal: ac.signal,
-        });
-      } catch (e) { clearTimeout(timer); last = 0; r = null; console.warn("Gemini timeout/net", models[i]); if (i + 1 < models.length) continue; throw e; }
-      clearTimeout(timer);
-      if (r.ok) break;
-      last = r.status;
-      console.warn("Gemini", r.status, models[i], (await r.text().catch(() => "")).slice(0, 200));
-      const retry = [429, 500, 503].includes(r.status) && i + 1 < models.length;
-      r = null;
-      if (retry) continue;
-      break;
-    }
+    // Модели Google то и дело отвечают 503 или зависают на 10–30 с. Поэтому гоним «наперегонки»:
+    // стартуем первую модель, а если она не ответила за HEDGE_MS (или сразу вернула ошибку) — запускаем следующую.
+    // Побеждает первая, что вернула 200; остальные запросы отменяются.
+    const models = [...new Set([MODEL, FALLBACK, ...EXTRA].filter(Boolean))];
+    const mk = m => ({ ...base, generationConfig: /lite|gemma/.test(m) ? base.generationConfig : { ...base.generationConfig, thinkingConfig: { thinkingBudget: 0 } } });
+    const { r, last } = await race(models, mk, stream);
     if (!r) {
       refund(user.id);
       return reply(last === 429 ? "🌙 Кодик сейчас перегружен вопросами. Попробуй чуть позже!" : "😵 Кодик задумался и не смог ответить. Попробуй ещё раз чуть позже.");
