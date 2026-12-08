@@ -281,7 +281,14 @@ async def main():
     proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or None
     session = AiohttpSession(proxy=proxy) if proxy else None
     bot = Bot(BOT_TOKEN, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    await bot.set_my_commands([
+    async def retry(fn, *a, **k):      # сеть/прокси может моргнуть при старте — не падаем, а повторяем
+        for i in range(10):
+            try:
+                return await fn(*a, **k)
+            except Exception as e:
+                logging.warning("Старт: %s, повтор %s/10", type(e).__name__, i + 1)
+                await asyncio.sleep(5)
+    await retry(bot.set_my_commands, [
         BotCommand(command="start", description="Меню / Мәзір"),
         BotCommand(command="kodik", description="Спросить Кодика"),
         BotCommand(command="help", description="Помощь"),
@@ -290,7 +297,7 @@ async def main():
         await webapp_server.start(bot, WEB_PORT)
         logging.info("Mini App сервер: http://0.0.0.0:%s", WEB_PORT)
     if WEBAPP_URL:  # кнопка «InfoBilim» рядом с полем ввода
-        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="InfoBilim", web_app=WebAppInfo(url=WEBAPP_URL)))
+        await retry(bot.set_chat_menu_button, menu_button=MenuButtonWebApp(text="InfoBilim", web_app=WebAppInfo(url=WEBAPP_URL)))
     logging.info("Бот запущен")
     await dp.start_polling(bot)
 

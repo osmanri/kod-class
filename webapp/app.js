@@ -16,9 +16,9 @@ const tr = window.tr || (x => x);
       (t.sections || []).forEach((sec, i) => { if (kt.sections && kt.sections[i]) sec.title = kt.sections[i]; }); }
     t.lessons.forEach(l => {
       const kl = (K.lessons || {})[l.id]; if (!kl) return;
-      l.title = kl.title; l.theory = kl.theory; l.tip = kl.tip;
+      l.title = kl.title; l.theory = kl.theory; l.tip = kl.tip; if (kl.code) l.code = kl.code;
       l.quiz.forEach((q, i) => { const kq = kl.quiz[i]; if (!kq) return;
-        q.q = kq.q; if (kq.explain) q.explain = kq.explain; if (kq.options && q.options) q.options = kq.options;
+        q.q = kq.q; if (kq.code) q.code = kq.code; if (kq.explain) q.explain = kq.explain; if (kq.options && q.options) q.options = kq.options;
         if (kq.hint) q.hint = kq.hint; if (kq.answers) q.answers = kq.answers; });
     });
   });
