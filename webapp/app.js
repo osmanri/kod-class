@@ -105,7 +105,38 @@ const demo = {
   load() {
     try { return JSON.parse(localStorage.getItem("kk_demo")) || this.mem || null; } catch (e) { return this.mem || null; }
   },
-  save(d) { this.mem = d; try { localStorage.setItem("kk_demo", JSON.stringify(d)); } catch (e) {} },
+  save(d) {
+    d.ts = Date.now(); this.mem = d;
+    try { localStorage.setItem("kk_demo", JSON.stringify(d)); } catch (e) {}
+    this.cloud(d);
+  },
+  // Прогресс хранится ещё и в Telegram Cloud Storage: он привязан к аккаунту и доступен с любого устройства (лимит 4096 символов на ключ)
+  cloud(d) {
+    const cs = tg && tg.CloudStorage; if (!cs) return;
+    try {
+      const c = { ...d, log: (d.log || []).slice(-20) };
+      let j = JSON.stringify(c);
+      if (j.length > 4000) { c.log = []; c.mistakes = (c.mistakes || []).slice(-60); j = JSON.stringify(c); }
+      cs.setItem("kk_demo", j);
+    } catch (e) {}
+  },
+  pull() {   // при запуске: если в облаке данные новее, чем на этом устройстве — берём их
+    const cs = tg && tg.CloudStorage; if (!cs) return Promise.resolve();
+    return new Promise(res => {
+      const t = setTimeout(res, 2500);
+      try {
+        cs.getItem("kk_demo", (err, v) => {
+          clearTimeout(t);
+          try {
+            const c = v ? JSON.parse(v) : null, l = this.load();
+            if (c && (!l || (c.ts || 0) > (l.ts || 0))) { this.mem = c; try { localStorage.setItem("kk_demo", JSON.stringify(c)); } catch (e) {} }
+            else if (l && (!c || (l.ts || 0) > (c.ts || 0))) this.cloud(l);
+          } catch (e) {}
+          res();
+        });
+      } catch (e) { clearTimeout(t); res(); }
+    });
+  },
   get() {
     return this.load() || { name: (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) || "Гость",
       grade: null, stars: 0, streak: 0, lastDay: null, results: {}, mistakes: [], achievements: [], log: [] };
@@ -464,6 +495,7 @@ function toast(text, ms = 2200) {
 
 /* Конфетти */
 function confetti(n = 150) {
+  return;   // конфетти убрано (минимализм)
   const cv = document.getElementById("confetti"), ctx = cv.getContext("2d");
   cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio;
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
@@ -1035,6 +1067,7 @@ async function boot() {
       if (!j || !j.ok) ONLINE = false;
     } catch (e) { ONLINE = false; }
   }
+  if (!ONLINE) await demo.pull();
   try { S = await api.me(); } catch (e) {
     $app.innerHTML = `<div class="panel center" style="margin-top:40px"><div style="font-size:48px">😕</div>
       <h2>Не удалось загрузить</h2><p class="muted">Проверьте интернет и откройте приложение ещё раз.</p></div>`;
