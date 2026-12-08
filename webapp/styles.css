@@ -533,12 +533,10 @@ code, pre { font-family: var(--mono); }
 .kodik-sheet{z-index:1}
 
 /* ── живые иконки ── */
-.tile-ico{display:inline-block;animation:tile-wiggle 4.5s ease-in-out infinite}
 .stagger>*:nth-child(2n) .tile-ico,.grid2>*:nth-child(2n) .tile-ico{animation-delay:-1.6s}
 @keyframes tile-wiggle{0%,86%,100%{transform:rotate(0) scale(1)}90%{transform:rotate(-12deg) scale(1.12)}94%{transform:rotate(10deg) scale(1.12)}}
 .node.current{animation:nodebob 1.6s ease-in-out infinite}
 @keyframes nodebob{50%{transform:translateY(-6px) scale(1.05)}}
-.track-emoji{display:inline-block;animation:tile-wiggle 5s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.logo,.logo *,.kodik-fab,.tile-ico,.node.current,.track-emoji,.video-card .play,.theme-toggle *{animation:none!important}}
 
 /* ── анимированные GIF-иконки ── */
@@ -621,3 +619,8 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .static-grid>*{opacity:1!important;transform:none!important}
 .static-grid .folder:active .folder-body{transform:none}
 .static-grid .aico{animation:none!important}
+
+/* плитка иконки курса: ровная, по центру, без покачивания */
+.track-emoji{display:grid!important;place-items:center;animation:none!important;transform:none!important;font-size:26px;line-height:1}
+.track-emoji .li{width:28px;height:28px}
+.tile-ico{animation:none!important;transform:none!important}
