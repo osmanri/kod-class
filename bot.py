@@ -79,11 +79,15 @@ def tx(uid: int, key: str) -> str:
     return T[lang_of(uid)][key]
 
 
+def app_url(uid: int) -> str:
+    """Ссылка на приложение всегда несёт язык бота (?lang=ru|kk), иначе старый выбор в приложении перебьёт язык бота."""
+    return f"{WEBAPP_URL}/?lang={lang_of(uid)}"
+
+
 def open_btn(uid: int, text: str | None = None) -> InlineKeyboardButton:
     text = text or tx(uid, "open")
     if WEBAPP_URL:
-        url = WEBAPP_URL + ("?lang=kk" if lang_of(uid) == "kk" else "")
-        return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=url))
+        return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=app_url(uid)))
     return InlineKeyboardButton(text=text, callback_data="noapp")
 
 
@@ -220,6 +224,11 @@ async def cb_setlang(cb: CallbackQuery):
     uid = cb.from_user.id
     set_lang(uid, cb.data.split(":")[1])
     await cb.answer(tx(uid, "lang_done"))
+    if WEBAPP_URL:   # кнопка «InfoBilim» у поля ввода тоже открывает приложение на выбранном языке
+        try:
+            await cb.bot.set_chat_menu_button(chat_id=uid, menu_button=MenuButtonWebApp(text="InfoBilim", web_app=WebAppInfo(url=app_url(uid))))
+        except Exception:
+            logging.warning("menu button for %s not set", uid)
     await edit(cb, tx(uid, "welcome"), main_kb(uid))
 
 
