@@ -534,6 +534,28 @@ lesson("ubt_db", "🗄️",
     ],
     code="SELECT name, stars\nFROM students\nWHERE stars > 10\nORDER BY stars DESC;")
 
+# Примеры кода/схем для шага «Пример» (русский, казахский): у остальных уроков они заданы в lesson(..., code=...)
+EXAMPLES = {
+    "ubt_hw": ("report.docx   → текстовый документ\ntable.xlsx    → электронная таблица\nphoto.jpg     → изображение\nsong.mp3      → звук\narchive.zip   → архив",
+               "report.docx   → мәтіндік құжат\ntable.xlsx    → электрондық кесте\nphoto.jpg     → кескін\nsong.mp3      → дыбыс\narchive.zip   → архив"),
+    "ubt_net": ("протокол:  https\nдомен:     school.edu.kz\nпуть:      /news\nIP-адрес:  192.168.0.1",
+                "хаттама:      https\nдомен:        school.edu.kz\nжол:          /news\nIP-мекенжай:  192.168.0.1"),
+    "ubt_sec": ("Пароль:  Kz!7mP#q2Lx9\nДлина:   12 символов\nЕсть:    буквы A-z, цифры, знаки\nЗащита:  + код из SMS (2 фактора)",
+                "Құпиясөз:  Kz!7mP#q2Lx9\nҰзындығы:  12 таңба\nІшінде:    әріптер A-z, сандар, белгілер\nҚорғаныс:  + SMS-тегі код (2 фактор)"),
+    "ubt_info": ("N = 2^i\nN = 32 символа  →  i = 5 бит\nI = K · i\n100 символов · 5 бит = 500 бит",
+                 "N = 2^i\nN = 32 таңба  →  i = 5 бит\nI = K · i\n100 таңба · 5 бит = 500 бит"),
+    "ubt_num": ("print(bin(13))          # 0b1101\nprint(int('1101', 2))   # 13\nprint(hex(47))          # 0x2f",) * 2,
+    "ubt_logic": ("print(True and False)   # False\nprint(True or False)    # True\nprint(not True)         # False",) * 2,
+    "ubt_media": ("Изображение: 100 × 50 пикселей, 8 бит\nОбъём = 100 · 50 · 8 = 40000 бит = 5000 байт",
+                  "Кескін: 100 × 50 пиксель, 8 бит\nКөлем = 100 · 50 · 8 = 40000 бит = 5000 байт"),
+    "ubt_algo": ("начало\na = 5\nb = a * 2\nесли b > 8:\n    вывод 'много'\nиначе:\n    вывод 'мало'\nконец",
+                 "басы\na = 5\nb = a * 2\nегер b > 8:\n    шығару 'көп'\nәйтпесе:\n    шығару 'аз'\nсоңы"),
+}
+for _lid, _ex in EXAMPLES.items():
+    LESSONS[_lid]["code"] = _ex
+for _lid in ("ubt_num", "ubt_logic"):
+    LESSONS[_lid]["py"] = True
+
 
 # ───────────────────────── Раздел программы ─────────────────────────
 UBT_SECTIONS = [
@@ -562,7 +584,7 @@ def new_lessons():
             quiz.append(item)
         l = {"emoji": d["emoji"], "title": d["title"][0], "theory": d["theory"][0], "tip": d["tip"][0], "quiz": quiz}
         if d["code"]:
-            l["code"] = d["code"]
+            l["code"] = d["code"][0] if isinstance(d["code"], tuple) else d["code"]
         if d["py"]:
             l["lang"] = "python"
         out[lid] = l

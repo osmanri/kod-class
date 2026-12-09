@@ -27,6 +27,13 @@ for lid, d in ubt.LESSONS.items():
     out = {"title": d["title"][1], "theory": d["theory"][1], "tip": d["tip"][1], "quiz": quiz}
     (cache / f"{lid}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 
+code_f = cache / "_code.json"
+codes = json.loads(code_f.read_text(encoding="utf-8")) if code_f.exists() else {}
+for lid, d in ubt.LESSONS.items():
+    if isinstance(d["code"], tuple):
+        codes[lid] = d["code"][1]
+code_f.write_text(json.dumps(codes, ensure_ascii=False, indent=1), encoding="utf-8")
+
 meta_f = cache / "_meta.json"
 meta = json.loads(meta_f.read_text(encoding="utf-8"))
 meta["tracks"]["ubt"] = {"title": ubt.UBT_TRACK["title"][1], "subtitle": ubt.UBT_TRACK["subtitle"][1],

@@ -49,5 +49,13 @@
  "al3": "def factorial(n):\n    if n <= 1:          # базалық жағдай\n        return 1\n    return n * factorial(n - 1)\n\ndef fib(n):\n    if n < 2:\n        return n\n    return fib(n - 1) + fib(n - 2)\n\nprint(factorial(5))  # 120\nprint(fib(10))       # 55",
  "i11_oop": "class Student:\n    def __init__(self, name):\n        self.name = name\n        self.stars = 0\n\n    def solve(self):\n        self.stars += 1\n\na = Student('Айгерим')\na.solve(); a.solve()\nprint(a.name, a.stars)  # Айгерим 2",
  "i11_ethics": "кіріс → [қабат] → [қабат] → [қабат] → жауап\n   деректер   «салмақтар» оқыту кезінде таңдалады",
- "pl1#3": "x = 15\nif x % 2 == 0:\n    print('жұп')\nelse:\n    print('тақ')"
+ "pl1#3": "x = 15\nif x % 2 == 0:\n    print('жұп')\nelse:\n    print('тақ')",
+ "ubt_hw": "report.docx   → мәтіндік құжат\ntable.xlsx    → электрондық кесте\nphoto.jpg     → кескін\nsong.mp3      → дыбыс\narchive.zip   → архив",
+ "ubt_net": "хаттама:      https\nдомен:        school.edu.kz\nжол:          /news\nIP-мекенжай:  192.168.0.1",
+ "ubt_sec": "Құпиясөз:  Kz!7mP#q2Lx9\nҰзындығы:  12 таңба\nІшінде:    әріптер A-z, сандар, белгілер\nҚорғаныс:  + SMS-тегі код (2 фактор)",
+ "ubt_info": "N = 2^i\nN = 32 таңба  →  i = 5 бит\nI = K · i\n100 таңба · 5 бит = 500 бит",
+ "ubt_num": "print(bin(13))          # 0b1101\nprint(int('1101', 2))   # 13\nprint(hex(47))          # 0x2f",
+ "ubt_logic": "print(True and False)   # False\nprint(True or False)    # True\nprint(not True)         # False",
+ "ubt_media": "Кескін: 100 × 50 пиксель, 8 бит\nКөлем = 100 · 50 · 8 = 40000 бит = 5000 байт",
+ "ubt_algo": "басы\na = 5\nb = a * 2\nегер b > 8:\n    шығару 'көп'\nәйтпесе:\n    шығару 'аз'\nсоңы"
 }
