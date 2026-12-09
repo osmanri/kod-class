@@ -1,13 +1,17 @@
 import { api } from 'sdk';
-import { T, getLang, saveUser, edit, setMenuButton, mainKb, backKb, kodikKb, langKb } from '../lib/ui.js';
+import { T, getLang, saveUser, guard, edit, setMenuButton, mainKb, backKb, kodikKb, langKb } from '../lib/ui.js';
 
 export default async function (cb) {
-  const uid = cb.from.id;
-  const data = cb.data || '';
   if (!cb.message) {
     await api.answerCallbackQuery({ callback_query_id: cb.id });
     return;
   }
+  await guard(cb.message.chat.id, () => run(cb));
+}
+
+async function run(cb) {
+  const uid = cb.from.id;
+  const data = cb.data || '';
   const saved = await getLang(uid);
   let lang = saved || 'ru';
 

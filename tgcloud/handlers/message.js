@@ -1,8 +1,12 @@
 import { api, tasks } from 'sdk';
-import { T, ADMIN_IDS, LANG_FIRST, getLang, saveUser, show, mainKb, backKb, kodikKb, langKb } from '../lib/ui.js';
+import { T, ADMIN_IDS, LANG_FIRST, getLang, saveUser, guard, show, mainKb, backKb, kodikKb, langKb } from '../lib/ui.js';
 
 export default async function (message) {
   if (!message.from || !message.chat || message.chat.type !== 'private' || !message.text) return;
+  await guard(message.chat.id, () => run(message));
+}
+
+async function run(message) {
   const uid = message.from.id;
   const chatId = message.chat.id;
   const name = message.from.first_name || 'Ученик';

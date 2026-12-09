@@ -1,6 +1,4 @@
-import { api, db, kv } from 'sdk';
-import { eq } from 'sdk/db';
-import { users } from '../schema.js';
+import { api, kv } from 'sdk';
 
 export const APP = 'https://kod-class.vercel.app';
 // Telegram-ID администраторов (для /broadcast), например [123456789]. Свой ID покажет команда /myid.
@@ -24,15 +22,25 @@ export const T = {
 };
 export const LANG_FIRST = '<b>InfoBilim</b>\n\nТілді таңдаңыз · Выберите язык';
 
+// Пользователи лежат в kv (ключ u:<id>) — таблицы и миграции не нужны.
 export async function getLang(uid) {
-  const row = await db.select().from(users).where(eq(users.tgId, uid)).get();
-  return row && row.lang ? row.lang : null;
+  const u = await kv.get(`u:${uid}`, { consistent: true });
+  return u && u.lang ? u.lang : null;
 }
 
 export async function saveUser(uid, name, lang) {
-  const set = lang ? { name, lang } : { name };
-  await db.insert(users).values({ tgId: uid, name, lang: lang || null })
-    .onConflictDoUpdate({ target: users.tgId, set }).run();
+  const old = await kv.get(`u:${uid}`, { consistent: true });
+  await kv.set(`u:${uid}`, { name, lang: lang || (old && old.lang) || null });
+}
+
+// Если что-то сломается, бот напишет причину в чат (так проще найти ошибку).
+export async function guard(chatId, fn) {
+  try {
+    await fn();
+  } catch (e) {
+    console.error(e);
+    try { await api.sendMessage({ chat_id: chatId, text: `Ошибка бота: ${e && e.message ? e.message : e}` }); } catch (e2) { /* ничего */ }
+  }
 }
 
 const appUrl = (lang) => `${APP}/?lang=${lang}`;
