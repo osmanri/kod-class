@@ -13,7 +13,6 @@
   const LANG = stored === "kk" || stored === "ru" ? stored : guess;
   window.LANG = LANG;
   document.documentElement.lang = LANG;
-  if (LANG !== "kk") { window.tr = s => s; return; }
 
   const D = {
     "всё чисто ✨": "бәрі таза ✨",
@@ -148,23 +147,24 @@
     [/^(\d+) (?:ошиб\S+)$/, m => `${m[1]} қате`],
     [/^(\d+)\s*(?:дн\.|дней|дня|день)$/, m => `${m[1]} күн`],
   ];
-  const tr = s => {
+  const trKK = s => {
     if (typeof s !== "string" || !/[А-Яа-яЁё]/.test(s)) return s;
     const core = s.trim(); if (!core) return s;
     const lead = s.slice(0, s.indexOf(core)), trail = s.slice(s.indexOf(core) + core.length);
     let out = D[core];
     if (out === undefined) { // эмодзи в начале: «🔒 Сначала…»
       const m0 = core.match(/^([^A-Za-zА-Яа-яЁё0-9«»"(]+)\s*(.+)$/u);
-      if (m0) { const inner = D[m0[2]] !== undefined ? D[m0[2]] : tr(m0[2]); if (inner !== m0[2]) out = m0[1] + " " + inner; }
+      if (m0) { const inner = D[m0[2]] !== undefined ? D[m0[2]] : trKK(m0[2]); if (inner !== m0[2]) out = m0[1] + " " + inner; }
     }
-    if (out === undefined) for (const [re, fn] of R) { const m = core.match(re); if (m) { out = fn(m, tr); break; } }
+    if (out === undefined) for (const [re, fn] of R) { const m = core.match(re); if (m) { out = fn(m, trKK); break; } }
     return out === undefined ? s : lead + out + trail;
   };
+  const tr = s => window.LANG === "kk" ? trKK(s) : s;   // язык можно менять на лету (window.LANG)
   window.tr = tr;
 
   const ATTRS = ["aria-label", "placeholder", "title"];
   function walk(root) {
-    if (!root) return;
+    if (!root || window.LANG !== "kk") return;
     if (root.nodeType === 3) { const v = tr(root.nodeValue); if (v !== root.nodeValue) root.nodeValue = v; return; }
     if (root.nodeType !== 1 || /^(SCRIPT|STYLE|TEXTAREA)$/.test(root.nodeName)) return;
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

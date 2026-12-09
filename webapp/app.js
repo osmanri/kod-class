@@ -5,10 +5,19 @@
 "use strict";
 
 const C = window.CONTENT;
-const LANG = window.LANG || "ru";
+let LANG = window.LANG || "ru";
 const tr = window.tr || (x => x);
 /* казахский: подмешиваем перевод курса (то, чего нет в переводе, остаётся по-русски) */
-(function applyKK() {
+const C0 = window.CONTENT_KK ? structuredClone(C) : null;   // русский оригинал: к нему возвращаемся при смене языка на лету
+function restoreContent(t, src) {
+  for (const k of Object.keys(src)) {
+    const v = src[k];
+    if (v && typeof v === "object") { if (t[k] && typeof t[k] === "object") restoreContent(t[k], v); else t[k] = structuredClone(v); }
+    else t[k] = v;
+  }
+}
+function applyContentLang() {
+  if (C0) restoreContent(C, C0);
   const K = window.CONTENT_KK; if (LANG !== "kk" || !K) return;
   C.tracks.forEach(t => {
     const kt = (K.tracks || {})[t.id];
@@ -25,7 +34,8 @@ const tr = window.tr || (x => x);
   (K.glossary || []).forEach((g, i) => { if (C.glossary[i]) { C.glossary[i].term = g.term || C.glossary[i].term; C.glossary[i].desc = g.text || C.glossary[i].desc; } });
   Object.entries(K.achievements || {}).forEach(([code, v]) => { const a = C.achievements.find(x => x.code === code); if (a) { a.title = v.title; a.desc = v.desc; } });
   (K.ranks || []).forEach((n, i) => { if (C.ranks[i]) C.ranks[i].name = n; });
-})();
+}
+applyContentLang();
 const tg = window.Telegram && window.Telegram.WebApp;
 let ONLINE = !!(tg && tg.initData);
 const API_BASE = ((window.KK_CONFIG || {}).api || "").replace(/\/$/, "");   // адрес сервера бота; пусто — тот же адрес
@@ -229,6 +239,7 @@ function setAccent() {
 }
 
 // ─────────────── роутер ───────────────
+let INSTANT = false;   // смена языка: перерисовать на месте без анимаций и мигания
 const stack = [];
 const NAV = [["home", "house", "Главная", "home-1", "brand"], ["tracks", "folders", "Курсы", "class-lesson", "blue"], ["progress", "trophy", "Прогресс"]];
 function go(name, params = {}, replace = false) {
@@ -248,7 +259,8 @@ function render(isBack) {
   const { name, params } = stack.at(-1);
   const html = SCREENS[name](params);
   $app.innerHTML = `<div class="page ${isBack ? "back" : ""}">${html}</div>`;
-  window.scrollTo({ top: 0 });
+  $app.classList.toggle("no-anim", INSTANT);
+  if (!INSTANT) window.scrollTo({ top: 0 });
   if (tg && tg.BackButton) stack.length > 1 ? tg.BackButton.show() : tg.BackButton.hide();
   renderNav(name);
   afterRender.splice(0).forEach(fn => fn());
@@ -376,12 +388,11 @@ const videoCard = l => {
 
 /* Оживление компонентов после рендера */
 function enhance(root) {
-  requestAnimationFrame(() => {
-    root.querySelectorAll(".ring .value").forEach(el => {
-      const c = parseFloat(el.getAttribute("stroke-dasharray"));
-      el.style.strokeDashoffset = c * (1 - Math.min(1, el.dataset.pct / 100));
-    });
+  const rings = () => root.querySelectorAll(".ring .value").forEach(el => {
+    const c = parseFloat(el.getAttribute("stroke-dasharray"));
+    el.style.strokeDashoffset = c * (1 - Math.min(1, el.dataset.pct / 100));
   });
+  if (INSTANT) rings(); else requestAnimationFrame(rings);
   root.querySelectorAll(".seg[data-pct]").forEach(buildSeg);
   root.querySelectorAll("[data-count]").forEach(el => countUp(el, +el.dataset.count));
   root.querySelectorAll("[data-ticker]").forEach(el => ticker(el, el.dataset.ticker));
@@ -396,6 +407,7 @@ function enhance(root) {
 
 /* text/counter */
 function countUp(el, target, dur = 1100) {
+  if (INSTANT) { el.textContent = target; return; }
   const t0 = performance.now();
   const step = (now) => {
     const p = Math.min(1, (now - t0) / dur);
@@ -411,13 +423,15 @@ function ticker(el, value) {
   el.innerHTML = [...String(value)].map((ch, i) => /\d/.test(ch)
     ? `<span class="reel" data-d="${ch}" style="transition-delay:${i * 0.16}s">${Array.from({ length: 20 }, (_, k) => `<span>${k % 10}</span>`).join("")}</span>`
     : `<span>${esc(ch)}</span>`).join("");
-  requestAnimationFrame(() => requestAnimationFrame(() =>
-    el.querySelectorAll(".reel").forEach(r => r.style.transform = `translateY(-${(10 + +r.dataset.d) * 1.15}em)`)));
+  const go = () => el.querySelectorAll(".reel").forEach(r => r.style.transform = `translateY(-${(10 + +r.dataset.d) * 1.15}em)`);
+  if (INSTANT) { el.querySelectorAll(".reel").forEach(r => r.style.transition = "none"); go(); return; }
+  requestAnimationFrame(() => requestAnimationFrame(go));
 }
 
 /* text/typing-text */
 async function typeText(el, text) {
   text = tr(text);
+  if (INSTANT) { el.classList.add("typing", "done"); el.textContent = text; return; }
   el.classList.add("typing"); el.textContent = "";
   for (const ch of text) { if (!el.isConnected) return; el.textContent += ch; await sleep(50); }
   await sleep(700); el.classList.add("done");
@@ -427,6 +441,7 @@ async function typeText(el, text) {
 async function typeCode(el) {
   const lid = el.dataset.typeCode, code = LESSON[lid].code;
   const delay = Math.max(6, Math.min(26, 1300 / code.length));
+  if (INSTANT) { el.classList.add("typing", "done"); el.innerHTML = highlight(code, lid); return; }
   el.classList.add("typing");
   for (let i = 0; i < code.length; i++) {
     if (!el.isConnected) return;
@@ -963,7 +978,8 @@ function answer(correct, pick = null, skipped = false) {
   if (!correct && !skipped && Q.tries === 0) {
     Q.tries = 1; haptic("warning");
     if (pick !== null) Q.excluded.push(pick);
-    Q.feedback = { kind: "hint", html: `<div class="fb-head">💡 Почти! Попробуй ещё раз</div>${esc(q.hint || "Перечитай теорию урока — ответ там 😉")}` };
+    Q.fbMake = () => ({ kind: "hint", html: `<div class="fb-head">💡 Почти! Попробуй ещё раз</div>${esc(q.hint || "Перечитай теорию урока — ответ там 😉")}` });
+    Q.feedback = Q.fbMake();
     return rerenderQuiz(true);
   }
   Q.revealed = true; Q.lastPick = pick; Q.missed = !correct;
@@ -974,13 +990,14 @@ function answer(correct, pick = null, skipped = false) {
   const praise = ["Верно!", "Отлично!", "Супер!", "В точку!", "Так держать!"][Math.floor(Math.random() * 5)];
   if (correct) {
     haptic("ok"); if (firstTry) toast("+1 ⭐", 1200);
-    Q.feedback = { kind: "ok", html: `<div class="fb-head">${ico("check", 34)}${praise}${firstTry ? "" : " <small class='muted' style='font:600 13px var(--sans)'>со второй попытки</small>"}</div>${esc(q.explain)}` };
+    Q.fbMake = () => ({ kind: "ok", html: `<div class="fb-head">${ico("check", 34)}${praise}${firstTry ? "" : " <small class='muted' style='font:600 13px var(--sans)'>со второй попытки</small>"}</div>${esc(q.explain)}` });
   } else {
     haptic("error");
-    Q.feedback = { kind: "no", html: `<div class="fb-head">${skipped ? "📘 Разберёмся" : "✕ Ошибка"}</div>
+    Q.fbMake = () => ({ kind: "no", html: `<div class="fb-head">${skipped ? "📘 Разберёмся" : "✕ Ошибка"}</div>
       Правильный ответ: <b>${esc(right)}</b><br><span class="muted">${esc(q.explain)}</span>
-      ${skipped ? "" : `<br><small class="muted">Задание попадёт в «Работу над ошибками».</small>`}` };
+      ${skipped ? "" : `<br><small class="muted">Задание попадёт в «Работу над ошибками».</small>`}` });
   }
+  Q.feedback = Q.fbMake();
   rerenderQuiz(false);
 }
 
@@ -1108,6 +1125,23 @@ SCREENS.glossary = () => `${topbar("Справочник", "нажми на ка
       <span class="flip-face flip-front">${esc(g.term)}</span>
       <span class="flip-face flip-back">${esc(g.desc)}</span></span></button>`).join("")}</div>`;
 
+/* смена языка на лету: без перезагрузки, анимаций и мигания */
+function setLang(l) {
+  if (l === LANG) return;
+  const old = LANG, y = window.scrollY;
+  store.set("kk_lang", l); LANG = l; window.LANG = l; document.documentElement.lang = l;
+  applyContentLang();
+  if (S && S.user && !ONLINE) S.user.rank = rankFor(S.user.stars)[0];
+  document.querySelector(".nav")?.remove();                 // нижнее меню пересоздастся на новом языке
+  document.querySelector(".kodik-wrap")?.remove(); CHAT = { lid: null, qi: null, hist: [] }; CHAT_BUSY = false;
+  PZ = null;
+  if (Q && Q.fbMake) Q.feedback = Q.fbMake();
+  INSTANT = true; try { render(false); } finally { INSTANT = false; }
+  window.scrollTo(0, y);
+  const t = document.querySelector(".lang-toggle");          // бегунок плавно переезжает
+  if (t) { t.classList.replace(l, old); requestAnimationFrame(() => requestAnimationFrame(() => { t.classList.replace(old, l); t.setAttribute("aria-checked", l === "kk"); })); }
+}
+
 // ─────────────── действия ───────────────
 const ACTIONS = {
   back,
@@ -1119,7 +1153,7 @@ const ACTIONS = {
   },
   kodik(el) { openKodik(el.dataset.lid, el.dataset.qi); },
   vidlang(el) { store.set("kk_vlang", el.dataset.v); go("lesson", { id: el.dataset.id, step: 0 }, true); },
-  lang() { store.set("kk_lang", LANG === "kk" ? "ru" : "kk"); location.reload(); },
+  lang() { setLang(LANG === "kk" ? "ru" : "kk"); },
   theme() {
     store.set("kk_theme", isLight() ? "dark" : "light");
     document.documentElement.classList.add("theme-anim");
