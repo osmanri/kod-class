@@ -509,13 +509,15 @@ document.addEventListener("pointerdown", (e) => {
 });
 
 /* overlay/toast */
-function toast(text, ms = 2200) {
+let TOAST_T = 0;
+function toast(text, ms = 2200) {   // одно сообщение за раз: новое заменяет старое, а не копится стопкой
   let wrap = document.querySelector(".toast-wrap");
   if (!wrap) { wrap = document.createElement("div"); wrap.className = "toast-wrap"; document.body.appendChild(wrap); }
+  clearTimeout(TOAST_T); wrap.innerHTML = "";
   const t = document.createElement("div");
   t.className = "toast"; t.innerHTML = text;
   wrap.appendChild(t);
-  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, ms);
+  TOAST_T = setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, ms);
 }
 
 /* Конфетти */
@@ -580,10 +582,31 @@ const picon = (name, size = 34, hue = "brand") => {
   const [l, d] = PAL[hue] || PAL.brand;
   return `<svg class="picon" viewBox="0 0 48 48" width="${size}" height="${size}" aria-hidden="true">${b.replaceAll("#8fbffa", l).replaceAll("#2859c5", d)}</svg>`;
 };
-/* emoji курса, урока и значка → цветная иконка Plump (если для эмодзи нет иконки — остаётся эмодзи) */
-const em = e => { if (e === "🔥") return FLAME(34).replace('class="picon flame"', 'class="picon pem flame"'); const m = (window.PLUMP_EM || {})[e]; if (!m || !(window.PLUMP || {})[m[0]]) return e;
+/* Системных эмодзи (Microsoft/Apple/Google) на сайте нет: каждое заменяется цветной иконкой Plump
+   (как в Duolingo), цветным квадратиком, значком клавиши или обычной стрелкой. Чего нет в наборе — убирается. */
+const EM_KEEP = new Set("↗↘↖↙↔↕↩↪™©®‼⁉".split(""));            // обычные текстовые символы, не эмодзи
+const EM_ARROW = { "➡": "→", "⬆": "↑", "⬇": "↓", "⬅": "←", "↗": "↗", "↘": "↘", "↖": "↖", "↙": "↙", "↔": "↔", "↕": "↕", "⤴": "↗", "⤵": "↘" };
+const EM_SW = { "🟩": "#4cc15a", "🟦": "#3b82f6", "🟥": "#ef4444", "🟨": "#f5c518", "🟧": "#f59e0b", "🟪": "#a855f7", "🟫": "#92400e", "⬛": "#111", "⬜": "#fff", "⚫": "#111", "⚪": "#fff", "🔴": "#ef4444", "🔵": "#3b82f6", "🟢": "#4cc15a", "🟡": "#f5c518", "🟠": "#f59e0b", "🟣": "#a855f7", "⭕": "ring" };
+const EM_X = new Set(["❌", "✖", "❎", "✘"]);
+const EM_RE = /\p{Extended_Pictographic}(?:\ufe0f|\ufe0e|[\u{1F3FB}-\u{1F3FF}]|\u200d\p{Extended_Pictographic}\ufe0f?)*|[0-9#*]\ufe0f?\u20e3|[\u{1F1E6}-\u{1F1FF}]{2}/gu;
+const emKey = e => e.replace(/[\ufe0f\ufe0e\u{1F3FB}-\u{1F3FF}]/gu, "");
+const emPlump = k => { const m = (window.PLUMP_EM || {})[k]; if (!m || !(window.PLUMP || {})[m[0]]) return "";
   const [l, d] = PAL[m[1]] || PAL.brand;
   return `<svg class="picon pem" viewBox="0 0 48 48" aria-hidden="true">${window.PLUMP[m[0]].replaceAll("#8fbffa", l).replaceAll("#2859c5", d)}</svg>`; };
+const SVG_X = `<svg class="picon pem" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="#ff8a8a" stroke="#c0392b" stroke-width="4"/><path d="m16.5 16.5 15 15m0-15-15 15" stroke="#c0392b" stroke-width="5" stroke-linecap="round"/></svg>`;
+/* html для одного эмодзи; inline=true — внутри текста (цветные квадраты вместо «иконки-урока») */
+function emHtml(e, inline) {
+  const k = emKey(e);
+  if (k === "🔥") return FLAME(34).replace('class="picon flame"', 'class="picon pem flame"');
+  if (/^[0-9#*]\u20e3$/.test(k)) return `<span class="kc">${k[0]}</span>`;
+  if (EM_X.has(k)) return SVG_X;
+  if (inline && EM_SW[k]) return EM_SW[k] === "ring" ? `<i class="sw ring"></i>` : `<i class="sw" style="--sw:${EM_SW[k]}"></i>`;
+  const p = emPlump(k); if (p) return p;
+  if (EM_SW[k]) return EM_SW[k] === "ring" ? `<i class="sw ring"></i>` : `<i class="sw" style="--sw:${EM_SW[k]}"></i>`;
+  if (EM_ARROW[k]) return EM_ARROW[k];
+  return "";                                                  // нет иконки — не показываем системный смайл
+}
+const em = e => emHtml(e, false);
 const ico = (name, size = 40, cls = "") => (window.PLUMP_UI || {})[name] ? picon(window.PLUMP_UI[name][0], size, window.PLUMP_UI[name][1]) : COLORED[name]
   ? `<img class="aico cim ${cls}" src="${cSrc(name)}" width="${size}" height="${size}" alt="" draggable="false">`
   : `<i class="li aico ${cls}" data-i="${ICON[name] || name}" style="width:${size}px;height:${size}px" aria-hidden="true"></i>`;
@@ -591,36 +614,32 @@ document.addEventListener("click", e => {
   const i = e.target.closest(".aico") || (e.target.closest("button,.skew") || {}).querySelector?.(".aico");
   if (i) { i.classList.remove("boing"); void i.offsetWidth; i.classList.add("boing"); }
 });
-// Эмодзи остаются системными (Android — как на Android, iPhone — как на iPhone).
-// Заменяем на линейные иконки только галочки.
-const EMAP = Object.fromEntries(Object.entries(window.EMOJI_MAP || {}).filter(([k]) => ["✅", "✓", "✔", "☑"].includes(k)));
-const EMOJI_RE = new RegExp(Object.keys(EMAP).sort((a, b) => b.length - a.length)
-  .map(k => k.split("").map(c => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("") + "\\ufe0f?").join("|") || "$^", "gu");
 function emojify(root) {
-  if (!Object.keys(EMAP).length) return;
+  if (!root || root.nodeType === 8) return;
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: n => /SCRIPT|STYLE|TEXTAREA|INPUT/.test(n.parentNode.nodeName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    acceptNode: n => !n.parentNode || /SCRIPT|STYLE|TEXTAREA|INPUT/.test(n.parentNode.nodeName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
   nodes.forEach(n => {
     const t = n.nodeValue;
-    EMOJI_RE.lastIndex = 0;
-    if (!EMOJI_RE.test(t)) return;
-    EMOJI_RE.lastIndex = 0;
-    const frag = document.createDocumentFragment(); let last = 0, m;
-    while ((m = EMOJI_RE.exec(t))) {
-      frag.append(t.slice(last, m.index));
-      const name = EMAP[m[0].replace(/\ufe0f/g, "")];
-      let el;
-      if (name.startsWith("key:")) { el = document.createElement("span"); el.className = "kc"; el.textContent = name.slice(4); }
-      else if (name.startsWith("c:")) { el = document.createElement("img"); el.className = "em cim"; el.alt = m[0]; el.draggable = false; el.src = cSrc(name.slice(2)); }
-      else { el = document.createElement("i"); el.className = "li em"; el.dataset.i = name; }
-      frag.append(el); last = m.index + m[0].length;
+    EM_RE.lastIndex = 0;
+    if (!EM_RE.test(t)) return;
+    EM_RE.lastIndex = 0;
+    let out = "", last = 0, m, changed = false;
+    while ((m = EM_RE.exec(t))) {
+      const seq = m[0], k = emKey(seq);
+      if (EM_KEEP.has(seq) || (/^[\u2190-\u21ff\u27a1\u2b05-\u2b07]$/.test(seq) && !EM_ARROW[k])) continue;   // текстовая стрелка
+      let h = emHtml(seq, true), end = m.index + seq.length;
+      if (!h && t[end] === " " && (m.index === 0 || t[m.index - 1] === " " || t[m.index - 1] === "\n")) end++;   // убрали смайл — убираем и пробел после него
+      out += esc(t.slice(last, m.index)) + h; last = end; changed = true;
     }
-    frag.append(t.slice(last)); n.replaceWith(frag);
+    if (!changed) return;
+    out += esc(t.slice(last));
+    if (!/<(svg|span|i)\b/.test(out)) { n.nodeValue = out.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&"); return; }
+    const tpl = document.createElement("template"); tpl.innerHTML = out; n.replaceWith(tpl.content);
   });
 }
 new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
-  if (n.nodeType === 1 && !n.classList.contains("em") && !n.classList.contains("kc")) emojify(n); else if (n.nodeType === 3 && n.parentNode) emojify(n.parentNode);
+  if (n.nodeType === 1 && !n.classList.contains("pem") && !n.classList.contains("kc")) emojify(n); else if (n.nodeType === 3 && n.parentNode) emojify(n.parentNode);
 }))).observe(document.body, { childList: true, subtree: true });
 const LOGO_OLD = `<svg class="logo" viewBox="0 0 40 40" fill="none"><rect x="2" y="2" width="36" height="36" rx="11" fill="var(--c)"/>
   <path class="l-a" d="m16 14-6 6 6 6" stroke="var(--on-c)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
@@ -946,24 +965,68 @@ function pzPrefix() {   // сколько первых строк уже сто�
   for (const a of PZ.p.accept) { let k = 0; while (k < PZ.placed.length && PZ.placed[k] === a[k]) k++; if (k > best) { best = k; seq = a; } }
   return { best, seq };
 }
+function pzRunHtml() {
+  const p = PZ.p, tr_ = p.trace, n = tr_.length, k = Math.min(PZ.step, n - 1), ev = tr_[k], prev = k > 0 ? tr_[k - 1] : null;
+  const last = k === n - 1;
+  const rows = p.lines.map((s, i) => {
+    const ind = (s.length - s.trimStart().length) / 4;
+    return `<div class="pz-rrow ${ev.i === i ? "cur" : ""}" data-i="${i}"><span class="pz-n">${i + 1}</span><div class="pz-rline" style="--ind:${ind}">${ind ? `<span class="pz-ind">${"<i></i>".repeat(ind)}</span>` : ""}<code>${highlight(s.trimStart(), PZ.id)}</code></div></div>`;
+  }).join("");
+  const vars = Object.entries(ev.vars || {});
+  const chips = vars.length ? vars.map(([name, v]) => `<span class="pz-var ${prev && (prev.vars || {})[name] !== v ? "chg" : ""}"><b>${esc(name)}</b> = ${esc(v)}</span>`).join("")
+    : `<small class="muted">Пока нет переменных</small>`;
+  const outTxt = ev.out.replace(/\n$/, "");
+  const explain = p.lines.map((s, i) => `<div class="pz-exrow ${ev.i === i ? "cur" : ""}"><code>${highlight(s.trim(), PZ.id)}</code><span>${esc(p.ex[i])}</span></div>`).join("");
+  return `<div class="pz-label">Запуск программы <small class="muted">· <span>Шаг ${k + 1} из ${n}</span></small></div>
+    <div class="code-window pz-prog pz-run"><div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>main.py</span></div>${rows}</div>
+    <div class="pz-say"><div class="pz-say-t">${ev.depth ? `<span class="pz-depth">Вызов функции · уровень ${ev.depth}</span>` : ""}${esc(p.ex[ev.i])}</div></div>
+    <div class="pz-vars">${chips}</div>
+    <div class="pz-label" style="margin-top:12px">Вывод программы</div>
+    <pre class="pz-out pz-term">${outTxt ? esc(outTxt) : `<span class="pz-dim">пока пусто</span>`}</pre>
+    <div class="pz-ctrl">
+      <button class="btn ghost" data-act="pzRestart" aria-label="Сначала">${SVG_REDO}</button>
+      <button class="btn ghost" data-act="pzStep" data-d="-1" ${k === 0 ? "disabled" : ""} aria-label="Назад">‹</button>
+      <button class="btn pz-play" data-act="pzPlay">${PZ.playing ? SVG_PAUSE + "Пауза" : last ? SVG_REDO + "Ещё раз" : SVG_PLAY + "Дальше"}</button>
+      <button class="btn ghost" data-act="pzStep" data-d="1" ${last ? "disabled" : ""} aria-label="Вперёд">›</button>
+    </div>
+    ${last ? `<div class="feedback ok"><div class="fb-head">${ico("check", 34)}Готово! Программа выполнена</div>Python прошёл по строкам сверху вниз и вывел то, что ты видишь выше.</div>` : ""}
+    <div class="pz-label">Разбор по блокам</div>
+    <div class="panel pz-explain">${explain}</div>`;
+}
 function pzBoard() {
   const p = PZ.p, need = p.lines.length;
-  const prog = PZ.placed.map((b, k) => `<div class="pz-row"><span class="pz-n">${k + 1}</span>${pzLine(b, PZ.done ? "ok" : PZ.bad >= 0 && k >= PZ.bad ? "bad" : "")}</div>`).join("")
+  if (PZ.done) return `${pzRunHtml()}<div class="sticky-bottom"><button class="btn shine" data-act="pzNext">${LESSON[PZ.id].quiz.length ? "К практике" : "Готово"}</button></div>`;
+  const prog = PZ.placed.map((b, k) => `<div class="pz-row"><span class="pz-n">${k + 1}</span>${pzLine(b, PZ.bad >= 0 && k >= PZ.bad ? "bad" : "")}</div>`).join("")
     + Array.from({ length: Math.max(0, need - PZ.placed.length) }, (_, k) => `<div class="pz-row"><span class="pz-n">${PZ.placed.length + k + 1}</span><div class="pz-slot"></div></div>`).join("");
   const pool = PZ.pool.filter(b => !PZ.placed.includes(b));
-  const res = PZ.done
-    ? `<div class="feedback ok"><div class="fb-head">${ico("check", 34)}Программа собрана!</div>Python выполнит её и выведет именно это 👆</div>
-       <div class="sticky-bottom"><button class="btn shine" data-act="pzNext">${LESSON[PZ.id].quiz.length ? "К практике" : "Готово"}</button></div>`
-    : `${PZ.bad >= 0 ? `<div class="feedback hint"><div class="fb-head">💡 Почти!</div><span>${PZ.bad === 0 ? "Подумай, с какой строки программа должна начаться." : `Первые ${PZ.bad} стр. верно, а с выделенной что-то не так.`}</span>${p.extra.length ? " <span>Одна строка здесь лишняя — она с ошибкой.</span>" : ""}</div>` : ""}
+  const res = `${PZ.bad >= 0 ? `<div class="feedback hint"><div class="fb-head">${ico("sparkles", 30)}Почти!</div><span>${PZ.bad === 0 ? "Подумай, с какой строки программа должна начаться." : `Первые ${PZ.bad} стр. верно, а с выделенной что-то не так.`}</span>${p.extra.length ? " <span>Одна строка здесь лишняя — она с ошибкой.</span>" : ""}</div>` : ""}
        <div class="pz-actions"><button class="btn ghost" data-act="pzReset">Сбросить</button>
        ${PZ.checks >= 2 ? `<button class="btn ghost" data-act="pzHint">Подсказка</button>` : ""}
-       <button class="btn" data-act="pzCheck" ${PZ.placed.length === need ? "" : "disabled"}>Проверить</button></div>`;
+       <button class="btn pz-runbtn" data-act="pzCheck" ${PZ.placed.length === need ? "" : "disabled"}>${SVG_PLAY}Запустить</button></div>`;
   return `<div class="pz-label">Твоя программа <small class="muted">· нажми на строку, чтобы убрать</small></div>
     <div class="code-window pz-prog"><div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>main.py</span></div>${prog}</div>
-    ${PZ.done ? "" : `<div class="pz-label">Строки кода <small class="muted">· <span>нажимай по порядку</span>${p.extra.length ? " · <span>одна лишняя</span>" : ""}</small></div><div class="pz-pool">${pool.map(b => pzLine(b)).join("") || `<small class="muted">Все строки на месте — нажми «Проверить»</small>`}</div>`}
+    <div class="pz-label">Строки кода <small class="muted">· <span>нажимай по порядку</span>${p.extra.length ? " · <span>одна лишняя</span>" : ""}</small></div><div class="pz-pool">${pool.map(b => pzLine(b)).join("") || `<small class="muted">Все строки на месте — нажми «Запустить»</small>`}</div>
     ${res}`;
 }
 function pzRedraw() { const b = document.querySelector(".pz-board"); if (b) b.innerHTML = pzBoard(); }
+const SVG_PLAY = `<svg class="pz-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l12-7.2a1 1 0 0 0 0-1.72l-12-7.2A1 1 0 0 0 7 4.8z" fill="currentColor"/></svg>`;
+const SVG_PAUSE = `<svg class="pz-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="4" width="4.5" height="16" rx="1.4" fill="currentColor"/><rect x="14" y="4" width="4.5" height="16" rx="1.4" fill="currentColor"/></svg>`;
+const SVG_REDO = `<svg class="pz-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v5h5"/></svg>`;
+function pzStop() { if (PZ) PZ.playing = false; clearInterval(PZ_TIMER); PZ_TIMER = 0; }
+let PZ_TIMER = 0;
+function pzTick() {
+  if (!PZ || !PZ.done || !document.querySelector(".pz-run")) { pzStop(); return; }
+  PZ.step++;
+  if (PZ.step >= PZ.p.trace.length - 1) pzStop();
+  pzRunRedraw();
+}
+function pzRunRedraw() {   // перерисовать запуск, не сдвигая страницу
+  const y = window.scrollY, b = document.querySelector(".pz-board"); if (!b) return;
+  b.innerHTML = pzBoard(); window.scrollTo(0, y);
+}
+function pzPlay() {
+  pzStop(); PZ.playing = true; pzRunRedraw(); PZ_TIMER = setInterval(pzTick, 1500);
+}
 SCREENS.parsons = ({ id }) => {
   const l = LESSON[id], t = LTRACK[id]; setAccent(t.color);
   if (!PZ || PZ.id !== id) pzStart(id);
@@ -1134,7 +1197,7 @@ function setLang(l) {
   if (S && S.user && !ONLINE) S.user.rank = rankFor(S.user.stars)[0];
   document.querySelector(".nav")?.remove();                 // нижнее меню пересоздастся на новом языке
   document.querySelector(".kodik-wrap")?.remove(); CHAT = { lid: null, qi: null, hist: [] }; CHAT_BUSY = false;
-  PZ = null;
+  pzStop(); PZ = null;
   if (Q && Q.fbMake) Q.feedback = Q.fbMake();
   INSTANT = true; try { render(false); } finally { INSTANT = false; }
   window.scrollTo(0, y);
@@ -1185,7 +1248,7 @@ const ACTIONS = {
     answer(q.answers.map(norm).includes(norm(inp.value)), null);
   },
   skip: () => answer(false, null, true),
-  openPz(el) { haptic(); PZ = null; go("parsons", { id: el.dataset.id }); },
+  openPz(el) { haptic(); pzStop(); PZ = null; go("parsons", { id: el.dataset.id }); },
   pzTap(el) {
     if (!PZ || PZ.done) return;
     const b = +el.dataset.b, k = PZ.placed.indexOf(b);
@@ -1198,18 +1261,27 @@ const ACTIONS = {
     PZ.checks++;
     const { best } = pzPrefix();
     if (best === PZ.placed.length) {
-      PZ.done = true; haptic("ok"); confetti(70);
+      PZ.done = true; PZ.step = 0; haptic("ok"); confetti(70);
       const d = pzDone(); if (!d.includes(PZ.id)) { d.push(PZ.id); store.set("kk_pz", JSON.stringify(d)); }
     } else { PZ.bad = best; haptic("error"); }
     pzRedraw();
-    const f = document.querySelector(".pz-board .feedback"); if (f) f.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (PZ.done) { window.scrollTo({ top: 0, behavior: "smooth" }); if (PZ.p.trace) pzPlay(); }
+    else { const f = document.querySelector(".pz-board .feedback"); if (f) f.scrollIntoView({ behavior: "smooth", block: "center" }); }
   },
+  pzPlay() {
+    if (!PZ || !PZ.done) return;
+    if (PZ.playing) { pzStop(); pzRunRedraw(); return; }
+    if (PZ.step >= PZ.p.trace.length - 1) PZ.step = 0;
+    haptic(); pzPlay();
+  },
+  pzStep(el) { if (!PZ || !PZ.done) return; pzStop(); PZ.step = Math.max(0, Math.min(PZ.p.trace.length - 1, PZ.step + +el.dataset.d)); haptic(); pzRunRedraw(); },
+  pzRestart() { if (!PZ || !PZ.done) return; PZ.step = 0; haptic(); pzPlay(); },
   pzHint() {   // ставит следующую верную строку (лишнее после верного начала убирается)
     const { best, seq } = pzPrefix();
     PZ.placed = PZ.placed.slice(0, best); if (best < seq.length) PZ.placed.push(seq[best]);
     PZ.bad = -1; haptic(); pzRedraw();
   },
-  pzNext() { const id = PZ.id; PZ = null; if (LESSON[id].quiz.length) startSession("lesson", LESSON[id].quiz.map((_, i) => [id, i]), id); else back(); },
+  pzNext() { const id = PZ.id; pzStop(); PZ = null; if (LESSON[id].quiz.length) startSession("lesson", LESSON[id].quiz.map((_, i) => [id, i]), id); else back(); },
   async simTask() {
     if (!Q || (Q.sim && Q.sim.loading)) return;
     haptic(); const pos = Q.pos, [lid, qi] = Q.items[pos];

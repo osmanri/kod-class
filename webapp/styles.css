@@ -165,7 +165,7 @@ code, pre { font-family: var(--mono); }
   content: ""; position: absolute; right: -18px; bottom: 8px; width: 18px; height: 18px;
   background: radial-gradient(circle at 100% 0, transparent 17px, var(--panel) 18px);
 }
-.folder-tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.folder-tab .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .folder-arrow {
   position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%;
   background: var(--panel); border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted);
@@ -336,7 +336,7 @@ code, pre { font-family: var(--mono); }
 .tile-ico { font-size: 26px; line-height: 1; }
 .tile-title { font-family: var(--serif); font-size: 18px; font-weight: 600; margin-top: 10px; display: block; }
 .tile-sub { color: var(--muted); font-size: 12.5px; display: block; margin-top: 2px; }
-.badge-count { position: absolute; top: 12px; right: 12px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 800; border-radius: 99px; padding: 1px 8px; animation: pulse 1.6s infinite; }
+.badge-count { position: absolute; top: 58px; right: 14px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 800; border-radius: 99px; padding: 1px 8px; animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { transform: scale(1.12); } }
 
 /* Выбор класса */
@@ -719,3 +719,34 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .no-anim *:not(.lt-knob){animation:none!important;transition:none!important}
 .no-anim .stagger>*,.no-anim .reveal>*,.no-anim .blur-in>span,.no-anim .rise>span{opacity:1!important;transform:none!important;filter:none!important}
 .no-anim .lt-knob{transition:transform .3s var(--spring,ease)!important}
+
+/* запуск программы: пошаговый ход и разбор по блокам */
+.pz-svg{width:18px;height:18px;flex:none;vertical-align:-3px;margin-right:6px}
+.pz-runbtn,.pz-play{display:inline-flex;align-items:center;justify-content:center}
+.pz-ctrl .btn.ghost .pz-svg{margin:0}
+.pz-rrow{display:flex;align-items:stretch;gap:6px;padding:2px 10px 2px 4px;border-left:3px solid transparent;transition:background .25s,border-color .25s}
+.pz-rrow .pz-n{line-height:30px}
+.pz-rline{display:flex;align-items:center;flex:1;min-height:30px;padding:3px 8px;font:13.5px/1.4 var(--mono,monospace);color:#e9e6dd;border-radius:8px}
+.pz-rline code{font:inherit;white-space:pre-wrap;word-break:break-word}
+.pz-rrow.cur{background:color-mix(in srgb,var(--c) 22%,transparent);border-left-color:var(--c)}
+.pz-rrow.cur .pz-rline{color:#fff}
+.pz-say{margin:12px 0 8px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--c) 14%,var(--panel));border:1.5px solid color-mix(in srgb,var(--c) 40%,var(--line));font-weight:600;line-height:1.45;animation:pzin .25s var(--spring)}
+.pz-depth{display:inline-block;margin-right:8px;padding:1px 8px;border-radius:99px;background:var(--c);color:var(--on-c,#fff);font-size:11.5px;font-weight:800;vertical-align:1px}
+.pz-vars{display:flex;flex-wrap:wrap;gap:6px;min-height:30px;align-items:center}
+.pz-var{padding:4px 10px;border-radius:99px;background:var(--panel);border:1.5px solid var(--line);font:13px/1.3 var(--mono,monospace)}
+.pz-var b{color:var(--c)}
+.pz-var.chg{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--panel));animation:pzin .3s var(--spring)}
+.pz-term{min-height:44px}.pz-dim{opacity:.5}
+.pz-ctrl{display:flex;gap:8px;margin:14px 0 4px}.pz-ctrl .btn{width:auto;padding-left:12px;padding-right:12px}.pz-ctrl .pz-play{flex:1 1 auto}
+.pz-ctrl .btn.ghost{flex:0 0 54px;min-width:0;font-size:22px;line-height:1;padding-left:0;padding-right:0}
+.pz-board{padding-bottom:84px}
+.pz-explain{display:grid;gap:4px;padding:6px}
+.pz-exrow{display:grid;gap:3px;padding:9px 10px;border-radius:10px;border-left:3px solid transparent}
+.pz-exrow code{font:13px/1.4 var(--mono,monospace);white-space:pre-wrap;color:var(--text)}
+.pz-exrow span{font-size:14px;color:var(--muted);line-height:1.4}
+.pz-exrow.cur{background:color-mix(in srgb,var(--c) 14%,transparent);border-left-color:var(--c)}
+.pz-exrow.cur span{color:var(--text)}
+/* цветные квадратики вместо 🟩⬜ и т.п. */
+.sw{display:inline-block;width:1em;height:1em;border-radius:.22em;background:var(--sw);vertical-align:-.14em;margin:0 .07em;box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.2)}
+.sw.ring{background:none;border-radius:50%;border:.14em solid #ef4444;box-shadow:none}
+.pem.flame{height:1.15em}

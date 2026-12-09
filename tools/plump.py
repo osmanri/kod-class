@@ -270,6 +270,47 @@ EM = {
  ]
 }
 
+# Остальные эмодзи сайта (в тексте уроков, подсказках, чате) → иконки Plump. Ключи без U+FE0F.
+EXTRA = {
+ "😉": ["smiley-laughing-1", "gold"], "🙂": ["smiley-laughing-1", "gold"], "😄": ["smiley-laughing-1", "gold"],
+ "😕": ["smiley-indiferent", "gold"], "😱": ["sad-face", "gold"],
+ "🙈": ["invisible-1", "purple"], "🙊": ["invisible-2", "purple"],
+ "💪": ["man-arm-raises-2-alternate", "orange"], "💡": ["lightbulb", "gold"],
+ "🎉": ["balloon", "brand"], "🚀": ["hot-air-balloon", "brand"],
+ "🔒": ["padlock-square-2", "gold"], "🔓": ["padlock-key", "green"],
+ "⌨": ["keyboard", "blue"], "⚠": ["warning-diamond", "orange"], "✨": ["multiple-stars", "gold"],
+ "📡": ["wifi", "blue"], "✅": ["check-thick", "green"], "✔": ["check-thick", "green"], "☑": ["check-thick", "green"],
+ "🖥": ["computer-pc-desktop", "blue"], "🖱": ["mouse-wireless-1", "blue"],
+ "👁": ["eye-optic", "blue"], "👀": ["eye-optic", "blue"], "👃": ["potted-flower", "green"],
+ "👅": ["ice-cream-2", "orange"], "✋": ["hand-held", "orange"], "🗣": ["announcement-megaphone", "orange"],
+ "🧑‍🏫": ["class-lesson", "blue"], "🧑‍⚖": ["justice-scale-2", "gold"], "🧒": ["user-single-neutral-male", "blue"],
+ "🧑": ["user-single-neutral-male", "blue"], "🖼": ["gallery-2", "purple"],
+ "💾": ["floppy-disk", "blue"], "🖨": ["printer", "blue"], "🔊": ["volume-level-high", "blue"],
+ "🎤": ["voice-activation-1", "purple"], "❓": ["help-chat-1", "brand"], "❔": ["help-chat-1", "brand"],
+ "🎵": ["music-note-2", "purple"], "🎶": ["music-note-trebble-clef", "purple"],
+ "📄": ["description", "gold"], "📅": ["calendar-check", "green"], "📐": ["ruler", "blue"],
+ "📮": ["inbox-post", "orange"], "📖": ["book-1", "green"], "📘": ["book-1", "blue"], "📷": ["camera-1", "brand"],
+ "🪑": ["stool", "orange"], "🧢": ["tag-alt", "blue"], "🪥": ["paintbrush-2", "blue"],
+ "🍋": ["cheese", "gold"], "🍎": ["cherries", "brand"], "💧": ["erlenmeyer-flask", "blue"],
+ "🔌": ["electric-cord-1", "gold"], "🔗": ["link-chain", "blue"], "🤝": ["user-multiple-accounts", "green"],
+ "🗺": ["map-fold", "green"], "🎒": ["bag", "orange"], "♾": ["spiral-shape", "purple"],
+ "🐟": ["fish", "blue"], "🎣": ["fish", "orange"], "🦠": ["virus-antivirus", "green"], "🧪": ["test-tube", "purple"],
+ "🌱": ["leaf-protect", "green"], "🐣": ["fried-egg-breakfast", "gold"], "💻": ["laptop", "blue"],
+ "👆": ["one-finger-tap", "orange"], "👍": ["like-1", "gold"], "✍": ["feather-pen", "orange"],
+ "🎭": ["theater-mask", "purple"], "💥": ["flash-1", "orange"], "🔎": ["search-visual", "blue"],
+ "☂": ["open-umbrella", "blue"], "⏰": ["circle-clock", "orange"], "⏱": ["stopwatch-half", "orange"],
+ "🗄": ["database", "blue"], "🧑‍💻": ["laptop", "blue"], "🖥": ["computer-pc-desktop", "blue"],
+ "🕵": ["incognito-mode", "brand"], "🛡": ["shield-1", "blue"], "⚙": ["cog", "purple"],
+ "⚖": ["justice-scale-2", "gold"], "☄": ["flash-1", "orange"], "🔷": ["diamond-1", "blue"],
+ "😀": ["smiley-laughing-1", "gold"], "😊": ["smiley-laughing-1", "gold"], "😎": ["smiley-sparks", "gold"],
+ "🤔": ["smiley-indiferent", "gold"], "😅": ["smiley-laughing-1", "gold"], "🙌": ["ok-hand", "gold"],
+ "👏": ["ok-hand", "gold"], "👌": ["ok-hand", "gold"], "😢": ["sad-face", "gold"], "🥳": ["balloon", "brand"],
+ "❤": ["calendar-heart", "brand"], "🔥": ["fire-evacuation", "orange"],
+}
+for _k, _v in EXTRA.items():
+    EM.setdefault(_k, _v)
+EM = {k.replace("\ufe0f", ""): v for k, v in EM.items()}
+
 UI = {"camera": ["camera-1", "brand"], "chat": ["ai-edit-robot", "brand"], "check": ["check-thick", "green"], "check-mark": ["check-thick", "green"], "lock": ["padlock-square-2", "gold"], "puzzle": ["widget", "brand"], "sparkles": ["multiple-stars", "gold"], "star": ["star-circle", "gold"]}
 
 NAMES = sorted({v[0] for v in EM.values()} | {v[0] for v in UI.values()} |
