@@ -750,3 +750,5 @@ img.em.cim{width:1.2em;height:1.2em;vertical-align:-.25em;margin:0 .04em;pointer
 .sw{display:inline-block;width:1em;height:1em;border-radius:.22em;background:var(--sw);vertical-align:-.14em;margin:0 .07em;box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.2)}
 .sw.ring{background:none;border-radius:50%;border:.14em solid #ef4444;box-shadow:none}
 .pem.flame{height:1.15em}
+
+.grade-tile.ubt b{font-size:30px;letter-spacing:.5px}

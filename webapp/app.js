@@ -46,7 +46,9 @@ const TRACK = {}, LESSON = {}, LTRACK = {};
 C.tracks.forEach(t => { TRACK[t.id] = t; t.lessons.forEach(l => { LESSON[l.id] = l; LTRACK[l.id] = t; }); });
 const ACH = Object.fromEntries(C.achievements.map(a => [a.code, a]));
 const trackForGrade = g => C.tracks.find(t => t.grades.includes(g)) || C.tracks[0];
-const gradesLabel = t => t.grades.length === 1 ? `${t.grades[0]} класс` : `${t.grades[0]}–${t.grades.at(-1)} класс`;
+const UBT_G = 12;                                         // «класс» ҰБТ — подготовка к тесту
+const gradeText = g => g === UBT_G ? "ҰБТ" : `${g} класс`;
+const gradesLabel = t => t.grades.length === 1 ? gradeText(t.grades[0]) : `${t.grades[0]}–${t.grades.at(-1)} класс`;
 
 // ─────────────── утилиты ───────────────
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -225,7 +227,8 @@ function rankFor(stars) {
 }
 const isPassed = lid => { const r = S.results[lid]; return !!r && r[0] >= r[1] * C.passRatio; };
 const passedCount = t => t.lessons.filter(l => isPassed(l.id)).length;
-const isUnlocked = lid => { const t = LTRACK[lid]; const i = t.lessons.findIndex(l => l.id === lid); return i === 0 || isPassed(t.lessons[i - 1].id); };
+const isUnlocked = lid => { const t = LTRACK[lid]; if (t.grades.includes(UBT_G)) return true;   // в ҰБТ темы открыты сразу
+   const i = t.lessons.findIndex(l => l.id === lid); return i === 0 || isPassed(t.lessons[i - 1].id); };
 const myTrack = () => trackForGrade(S.user.grade || 1);
 
 
@@ -752,10 +755,10 @@ SCREENS.grade = () => `
     <h1 style="font-size:32px">${blurIn("В каком ты классе?")}</h1>
     <p class="muted" style="margin:8px 0 0">Подберу курс программирования под твой возраст</p>
   </div>
-  <div class="grades stagger">${Array.from({ length: 11 }, (_, i) => {
-    const g = i + 1, t = trackForGrade(g);
-    return `<button class="grade-tile" style="--tc:${t.color}" data-act="grade" data-g="${g}">
-      <span class="e">${em(t.emoji)}</span><b>${g}</b><small>класс</small><span class="bar"></span></button>`;
+  <div class="grades stagger">${Array.from({ length: 12 }, (_, i) => {
+    const g = i + 1, t = trackForGrade(g), ubt = g === UBT_G;
+    return `<button class="grade-tile ${ubt ? "ubt" : ""}" style="--tc:${t.color}" data-act="grade" data-g="${g}">
+      <span class="e">${em(t.emoji)}</span><b>${ubt ? "ҰБТ" : g}</b><small>${ubt ? "подготовка" : "класс"}</small><span class="bar"></span></button>`;
   }).join("")}</div>
   <div class="panel reveal" style="margin-top:18px">
     ${C.tracks.map(t => `<div class="row" style="margin:7px 0"><span style="font-size:20px">${em(t.emoji)}</span>
@@ -775,7 +778,7 @@ SCREENS.home = () => {
   <section class="hero">
     ${heroBg()}
     <div class="content">
-      <span class="chip"><span class="dot"></span>${S.user.grade} класс</span>
+      <span class="chip"><span class="dot"></span>${gradeText(S.user.grade)}</span>
       <h1><span data-typing="Привет, ${esc(S.user.name.split(" ")[0])}!"></span></h1>
       <p>Сегодня учим: <b style="color:var(--text)" data-cycle='${esc(JSON.stringify(words))}'></b></p>
       <div class="stats stagger">
@@ -809,7 +812,7 @@ SCREENS.home = () => {
       <span class="tile-sub">собирай коллекцию</span>`, `data-go="progress"`, "spot")}
     ${folder("Справочник", `<span class="tile-ico">${picon("book-1", 36, "blue")}</span><span class="tile-title">${C.glossary.length} терминов</span>
       <span class="tile-sub">карточки-перевёртыши</span>`, `data-go="glossary"`, "spot")}
-    ${folder("Класс", `<span class="tile-ico">${picon("graduation-cap", 36, "purple")}</span><span class="tile-title">${S.user.grade} класс</span>
+    ${folder("Класс", `<span class="tile-ico">${picon("graduation-cap", 36, "purple")}</span><span class="tile-title">${gradeText(S.user.grade)}</span>
       <span class="tile-sub">сменить курс</span>`, `data-go="grade"`, "spot")}
   </div>
 

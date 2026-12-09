@@ -144,7 +144,7 @@ async def cb_tstats(cb: CallbackQuery):
         return await cb.answer()
     rows = db.stats_by_grade()
     total = sum(r["cnt"] for r in rows)
-    lines = [f"{r['grade'] or '—'} кл.: {r['cnt']} учен. · {r['stars']} ⭐" for r in rows]
+    lines = [f"{'ҰБТ' if r['grade'] == 12 else (str(r['grade']) + ' кл.' if r['grade'] else '—')}: {r['cnt']} учен. · {r['stars']} ⭐" for r in rows]
     await show(cb, f"📊 <b>Статистика школы</b>\n\nВсего учеников: <b>{total}</b>\n\n" + "\n".join(lines),
                kb([btn("⬅️ Назад", "teacher")]))
 
@@ -320,7 +320,7 @@ async def handle_text(message: Message, kind: str, arg: str | None) -> None:
         cls = db.user_class(uid)
         teachers = [cls["teacher_id"]] if cls else list(ADMIN_IDS)
         u = db.get_user(uid)
-        where = f"класс «{esc(cls['name'])}»" if cls else f"{u['grade']} класс"
+        where = f"класс «{esc(cls['name'])}»" if cls else ("ҰБТ" if u['grade'] == 12 else f"{u['grade']} класс")
         n = await _broadcast(bot, teachers,
                              f"✉️ <b>Вопрос от ученика</b>\n👤 {esc(u['name'])} · {where}\n\n{esc(text)}",
                              kb([btn("↩️ Ответить", f"reply:{uid}")]))

@@ -77,7 +77,7 @@ const SIM_SCHEMA = { type: "OBJECT", properties: {
 function similarPrompt(grade, lesson, q, lang) {
   const orig = q.input ? `Вопрос: ${q.q}${q.code ? "\nКод:\n" + q.code : ""}\nОтвет: ${(q.answers || [])[0]}`
     : `Вопрос: ${q.q}${q.code ? "\nКод:\n" + q.code : ""}\nВарианты: ${q.options.join(" | ")}\nВерный: ${q.options[q.answer]}`;
-  return `Ты составляешь тренировочные задания по информатике для ученика ${grade} класса (Казахстан).
+  return `Ты составляешь тренировочные задания по информатике для ${grade === 12 ? "выпускника, готовящегося к ҰБТ (тестовый формат)" : `ученика ${grade} класса`} (Казахстан).
 Тема урока: ${lesson.title}. Кратко теория: ${strip(lesson.theory).slice(0, 900)}
 
 Ученик ошибся в этом задании:
@@ -99,7 +99,7 @@ function buildSystem(grade, lid, qi) {
   const { lesson, track } = findLesson(lid);
   let out = SYSTEM;
   const rep = (k, v) => { out = out.split("{" + k + "}").join(v); };
-  rep("grade", grade || "?");
+  rep("grade", grade === 12 ? "выпускник, готовящийся к ҰБТ" : `школьник ${grade || "?"} класса`);
   if (!lesson) { rep("track", "не выбран"); rep("lesson", "общий вопрос"); rep("theory", "—"); rep("task", ""); return out; }
   let task = "";
   const q = Number.isInteger(qi) ? lesson.quiz[qi] : null;
@@ -160,7 +160,7 @@ async function similar(req, res, user, b) {
   if (!process.env.GEMINI_API_KEY) return res.json({ error: "🤖 ИИ ещё не подключён — скажи учителю." });
   const msg = limited(user.id, "sim");
   if (msg) return res.json({ error: msg });
-  const grade = Math.min(11, Math.max(1, Number.parseInt(b.grade, 10) || 0)) || "?";
+  const grade = Math.min(12, Math.max(1, Number.parseInt(b.grade, 10) || 0)) || "?";
   const lang = b.lang === "kk" ? "kk" : "ru";
   const base = {
     contents: [{ role: "user", parts: [{ text: similarPrompt(grade, lesson, q, lang) }] }], safetySettings: SAFETY,
@@ -213,7 +213,7 @@ module.exports = async (req, res) => {
     if (msg) return reply(msg);
     const lid = typeof b.lid === "string" ? b.lid : "";
     const qi = b.qi === "" || b.qi == null ? null : Number.parseInt(b.qi, 10);
-    const grade = Math.min(11, Math.max(1, Number.parseInt(b.grade, 10) || 0)) || "?";
+    const grade = Math.min(12, Math.max(1, Number.parseInt(b.grade, 10) || 0)) || "?";
     const contents = (Array.isArray(b.history) ? b.history : []).slice(-6)
       .map(h => ({ role: h.role === "model" ? "model" : "user", parts: [{ text: String(h.text || "").slice(0, 500) }] }));
     contents.push({ role: "user", parts: img ? [{ inline_data: { mime_type: img.mime, data: img.data } }, { text }] : [{ text }] });

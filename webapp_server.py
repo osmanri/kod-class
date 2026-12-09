@@ -101,7 +101,7 @@ async def api_me(request):
 async def api_grade(request):
     body = await request.json()
     grade = int(body.get("grade", 0))
-    if 1 <= grade <= 11:
+    if 1 <= grade <= 12:
         db.set_grade(request["uid"], grade)
     return web.json_response(state(request["uid"]))
 
